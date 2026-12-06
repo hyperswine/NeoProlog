@@ -11,9 +11,9 @@ class Infera < Formula
 
   def install
     system "cabal", "v2-update"
-    system "cabal", "v2-install", *std_cabal_v2_args
+    system "cabal", "v2-install", "exe:infera", *std_cabal_v2_args
     doc.install "README.md"
-    pkgshare.install "examples"
+    pkgshare.install "examples", "infera.conf"
   end
 
   test do
@@ -27,5 +27,8 @@ class Infera < Formula
     output = pipe_output("#{bin}/infera #{testpath}/hello.nprolog", ":q\n")
     assert_match "X = world", output
     assert_match "Y = 42", output
+    cp_r pkgshare/"examples", testpath/"examples"
+    cp pkgshare/"infera.conf", testpath/"infera.conf"
+    system bin/"infera", "check", "examples/facts2.nprolog"
   end
 end

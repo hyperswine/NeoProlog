@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-latest]
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
@@ -38,8 +38,8 @@ jobs:
           path: |
             ${{ steps.hs.outputs.cabal-store }}
             dist-newstyle
-          key: release-${{ runner.os }}-ghc982-${{ hashFiles('infera.cabal', 'cabal.project*') }}
-          restore-keys: release-${{ runner.os }}-ghc982-
+          key: release-${{ matrix.os }}-ghc982-${{ hashFiles('infera.cabal', 'cabal.project*') }}
+          restore-keys: release-${{ matrix.os }}-ghc982-
       - run: cabal update
       - run: cabal build all --enable-tests --enable-optimization=2
       - run: cabal test all --enable-optimization=2 --test-show-details=direct
@@ -61,21 +61,21 @@ jobs:
         run: python3 scripts/package-release.py --binary "$INFERA_BIN"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: infera-${{ runner.os }}
+          name: infera-${{ matrix.os }}
           path: dist-release/*
           if-no-files-found: error
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-24.04'
         with:
           node-version: "22.13.0"
       - name: Check and package matching VS Code extension
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           npm ci --prefix lsp
           npm test --prefix lsp
           npm run package --prefix lsp
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-24.04'
         with:
           name: infera-vscode
           path: lsp/*.vsix
