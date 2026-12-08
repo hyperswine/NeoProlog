@@ -1,0 +1,58 @@
+# Goals that wait for their arguments: std/coroutine.
+#
+# `freeze`, `when` and `dif` suspend until a variable is bound, so a test
+# can be stated before the value it tests exists. Programs that use them run
+# on the reference engine.
+<- import "std/coroutine".
+
+# freeze V Goal runs Goal as soon as V is bound.
+> freeze X (Y is X * 2), X = 21?
+
+# when Condition Goal waits for the whole condition.
+> when (ground (pair P Q)) (R is P + Q), P = 1, Q = 2?
+
+# dif A B holds while A and B can still differ, and fails the moment they
+# are made equal.
+> dif A B, A = 1, B = 1?
+> dif A B, A = 1, B = 2?
+
+# An undecided dif is part of the answer: f 1 B differs from f 1 2 only if
+# B is not 2.
+> dif (f A B) (f 1 2), A = 1?
+
+# Test before generate. Each colour is constrained against its neighbours
+# first; member then never completes an assignment that breaks a constraint.
+colour red.
+colour green.
+colour blue.
+
+border wa nt.
+border wa sa.
+border nt sa.
+border nt q.
+border sa q.
+border sa nsw.
+border sa v.
+border q nsw.
+border nsw v.
+
+colouring Map <-
+  blank [wa, nt, sa, q, nsw, v] Map,
+  findall (pair A B) (border A B) Borders,
+  differ_all Borders Map,
+  paint Map.
+
+# One unbound colour for each region.
+blank [] [].
+blank [R | Rs] [pair R _ | Map] <- blank Rs Map.
+
+differ_all [] _.
+differ_all [pair A B | Rest] Map <-
+  member (pair A CA) Map, member (pair B CB) Map, dif CA CB,
+  differ_all Rest Map.
+
+paint [].
+paint [pair _ C | Rest] <- colour C, paint Rest.
+
+> once (colouring Map)?
+> aggregate_all count (colouring M) N?

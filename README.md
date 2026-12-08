@@ -422,6 +422,8 @@ results (`infera examples/queens.nprolog`):
 | `stable_matching.nprolog` | Gale-Shapley pairing, all stable pairings, electives with seats | list algorithms, a theorem checked on an instance |
 | `database_access.nprolog` | readers and writers sharing a database, four protocols | tabling as a model checker, shortest failing runs, fair loops |
 | `win_game.nprolog` | won, lost and drawn positions; the barber paradox | negation through recursion, the well-founded semantics |
+| `three_valued.nprolog` | undefined answers through rules, conjunction, disjunction, negation and `findall` | how the three truth values combine |
+| `coroutines.nprolog` | `freeze`, `when`, `dif`; map colouring with the tests posted first | suspended goals from `std/coroutine` |
 | `theorem_prover.nprolog` | first-order theorems by refutation | a leanTAP tableau, sound unification, iterative deepening |
 | `probabilistic.nprolog` | the probability of a path over uncertain edges | a ProbLog-style interpreter: explanations, then worlds |
 | `program_induction.nprolog` | learning grandparent and ancestor from examples | Metagol-style meta-interpretive learning with metarules |

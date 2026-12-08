@@ -1,0 +1,48 @@
+# How the three truth values combine.
+#
+# `win_game.nprolog` shows where an undefined answer comes from. This file
+# shows what happens to one afterwards: through a rule, a conjunction, a
+# disjunction, a negation and a collection.
+
+# Two rules that each wait on the other's failure: neither can be derived
+# and neither can be refuted.
+rain <- not dry.
+dry <- not rain.
+
+# A rule that denies itself.
+liar <- not liar.
+
+# Ordinary negation is still two-valued: closed has no proof, so open is
+# true and shut is false.
+closed <- 1 = 2.
+open <- not closed.
+shut <- not open.
+
+> rain?
+> liar?
+> open?
+> shut?
+
+# A rule is as true as its body.
+umbrella <- rain.
+
+# A conjunction is undefined when no part is false and some part is
+# undefined. Here both parts are.
+stay_in <- not rain, not dry.
+
+# A disjunction gives each branch its own answer: one undefined (rain), one
+# true (open).
+go_out <- rain ; open.
+
+> umbrella?
+> stay_in?
+> go_out?
+
+# The negation of an undefined goal is undefined. A false part still makes
+# a conjunction false, whatever the rest is.
+> not rain?
+> not liar, open?
+> liar, shut?
+
+# A collection that includes an undefined solution is marked as a whole.
+> findall wet rain L?

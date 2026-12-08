@@ -234,6 +234,15 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             "> win X\nX = c\nX = a (undefined)\nX = b (undefined)\n",
             "> lost X\nX = a (undefined)\nX = b (undefined)\nX = d\n",
             "X = bob\nX = barber (undefined)\n", "> isolated X\nX = 4\n"],
+        "three_valued.nprolog": [
+            "> rain\nundefined.\n", "> open\ntrue.\n", "> shut\nfalse.\n",
+            "> go_out\nundefined.\ntrue.\n", "> not liar, open\nundefined.\n",
+            "> liar, shut\nfalse.\n", "L = [wet] (undefined)"],
+        "coroutines.nprolog": [
+            "X = 21, Y = 42", "> dif A B, A = 1, B = 1\nfalse.\n",
+            "A = 1, when (different (f 1 B) (f 1 2)) true",
+            "Map = [pair wa red, pair nt green, pair sa blue, pair q red, pair nsw green, pair v red]",
+            "N = 6\n"],
         "theorem_prover.nprolog": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
         "probabilistic.nprolog": ["P = 0.836", "P = 0.418"],
         "program_induction.nprolog": [
