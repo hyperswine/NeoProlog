@@ -1,0 +1,51 @@
+# Learning a program from examples: meta-interpretive learning in the style
+# of Metagol (Muggleton, Lin and Tamaddoni-Nezhad).
+#
+# The learner proves the positive examples with a meta-interpreter. When a
+# goal has no clause yet it invents one from a metarule, a clause template
+# whose predicate symbols are variables, and records the choice. The first
+# body goal of an invented clause is a known relation, so a learned
+# recursive clause consumes data before it calls itself. The
+# recorded choices are the learned program. Programs are tried smallest
+# first, and one that proves a negative example is rejected.
+<- notable.
+
+# Explicit acknowledgements of partiality: induction is a search.
+prove : unsafe.
+learn : unsafe.
+symbols : unsafe.
+
+background (parent ann bob).
+background (parent bob cat).
+background (parent bob dan).
+background (parent cat eve).
+
+known parent.
+
+# chain: P X Y <- Q X Z, R Z Y.     ident: P X Y <- Q X Y.
+metarule chain [P, Q, R] (t P X Y) [t Q X Z, t R Z Y].
+metarule ident [P, Q] (t P X Y) [t Q X Y].
+
+# prove Goals Program0 Program Limit
+prove [] Prog Prog _.
+prove [t P X Y | As] Prog0 Prog N <- known P, univ G [P, X, Y], background G, prove As Prog0 Prog N.
+prove [A | As] Prog0 Prog N <- member (clause Name Subs) Prog0, metarule Name Subs A Body,
+  prove Body Prog0 Prog1 N, prove As Prog1 Prog N.
+prove [A | As] Prog0 Prog N <- length Prog0 L, L < N, A = t P _ _, not (known P),
+  metarule Name Subs A Body, Subs = [P, Q | Rest], known Q, symbols Rest,
+  prove Body [clause Name Subs | Prog0] Prog1 N, prove As Prog1 Prog N.
+
+symbols [].
+symbols [S | Ss] <- (known S ; S = target), symbols Ss.
+
+learn Positive Negative Prog <- member N [1, 2, 3], prove Positive [] Prog N,
+  not (member E Negative, prove [E] Prog _ N), !.
+
+# From three grandparent pairs and two non-pairs:
+#   target X Y <- parent X Z, parent Z Y.
+> learn [t target ann cat, t target ann dan, t target bob eve] [t target ann bob, t target ann eve] Program?
+
+# Ancestor needs two clauses, one of them recursive:
+#   target X Y <- parent X Y.
+#   target X Y <- parent X Z, target Z Y.
+> learn [t target ann bob, t target ann cat, t target ann eve] [t target bob ann, t target cat dan] Program?

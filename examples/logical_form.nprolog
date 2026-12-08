@@ -1,0 +1,52 @@
+# From a sentence to its logical form, as in CHAT-80 (Pereira and Warren).
+#
+# Each grammar rule builds the meaning of its phrase while it parses. A
+# noun phrase is a quantifier waiting for the property the rest of the
+# sentence gives it, so "every man loves a woman" comes out as
+#
+#   all X (man X -> exists Y (woman Y and loves X Y)).
+#
+# The same grammar answers questions against a small database.
+<- notable.
+
+# Explicit acknowledgements of partiality or conservative proof gaps.
+holds : unsafe.
+true_sentence : unsafe.
+
+sentence S -> noun_phrase X P S, verb_phrase X P.
+
+noun_phrase X P (all X (imp R P)) -> ["every"], noun X R.
+noun_phrase X P (ex X (and R P)) -> ["a"], noun X R.
+noun_phrase X P P -> name X.
+
+noun X (man X) -> ["man"].
+noun X (woman X) -> ["woman"].
+
+name john -> ["john"].
+name mary -> ["mary"].
+
+verb_phrase X P -> ["loves"], noun_phrase Y (loves X Y) P.
+verb_phrase X (sleeps X) -> ["sleeps"].
+
+> phrase (sentence LF) ["every", "man", "loves", "a", "woman"]?
+> phrase (sentence LF) ["john", "loves", "mary"]?
+
+# A model, and truth in it.
+man john.
+man paul.
+woman mary.
+loves john mary.
+loves paul mary.
+sleeps paul.
+
+holds (all _ (imp R P)) <- forall (holds R) (holds P).
+holds (ex _ (and R P)) <- holds R, holds P.
+holds (man X) <- man X.
+holds (woman X) <- woman X.
+holds (loves X Y) <- loves X Y.
+holds (sleeps X) <- sleeps X.
+
+true_sentence Words <- phrase (sentence LF) Words, holds LF.
+
+> true_sentence ["every", "man", "loves", "a", "woman"]?
+> true_sentence ["every", "man", "sleeps"]?

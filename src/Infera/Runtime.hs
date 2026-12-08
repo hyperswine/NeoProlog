@@ -37,7 +37,7 @@ import Infera.Module (loadRunnable)
 import Infera.Error
 import qualified Infera.Engine.Reference as R
 import qualified Infera.Core as Core
-import Infera.AttributeSupport (usesAttributes)
+import Infera.Stratification (needsReference)
 import Infera.CLP
 import Infera.Unify
 import Infera.Effects
@@ -123,7 +123,7 @@ runEffectQuery p q
 newRunner :: Program -> IO Runner
 newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) False),(1,Resource (Stream H.stdout) False),(2,Resource (Stream H.stderr) False)])
   <*> (hashUnique <$> newUnique) <*> newIORef 0 <*> newIORef 3 <*> newIORef IM.empty <*> newIORef IM.empty
-  <*> pure (not (usesAttributes p []) && null (dynamicNames p))
+  <*> pure (not (needsReference p []) && null (dynamicNames p))
 
 -- | Solve pure goals from the runner's state. Programs without attributes or
 -- dynamic predicates run on the Core engine (and its JIT): the walked goals

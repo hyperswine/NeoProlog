@@ -1,0 +1,39 @@
+# Partial evaluation: specialising a program to the part of its input that
+# is already known.
+#
+# `unfold` resolves a goal against the program's clauses (read with
+# `clause`) for as long as the known input decides which clause applies,
+# and returns the goals that are left. With a known first list, append
+# leaves nothing to run: the answer is a term with the unknown tail in it.
+<- notable.
+
+# Explicit acknowledgements of partiality or conservative proof gaps.
+unfold : unsafe.
+conj : unsafe.
+
+app [] L L.
+app [H | T] L [H | R] <- app T L R.
+
+power _ 0 1.
+power X N P <- N > 0, M is N - 1, power X M Q, P is X * Q.
+
+# Calls to these predicates are unfolded; everything else is residue.
+unfoldable (app _ _ _).
+unfoldable (power _ N _) <- is_int N.
+
+unfold true true <- !.
+unfold (A, B) R <- !, unfold A RA, unfold B RB, conj RA RB R.
+unfold (N > 0) true <- is_int N, !, N > 0.
+unfold (M is N - 1) true <- is_int N, !, M is N - 1.
+unfold G R <- unfoldable G, !, clause G Body, unfold Body R.
+unfold G G.
+
+conj true B B <- !.
+conj A true A <- !.
+conj A B (A, B).
+
+# Nothing is left to run: Zs is the three known cells in front of Ys.
+> unfold (app [1, 2, 3] Ys Zs) Residue?
+
+# power X 3 P unfolds to three multiplications and no recursion or tests.
+> unfold (power X 3 P) Residue?

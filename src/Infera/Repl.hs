@@ -56,7 +56,8 @@ docInfo = annotate (colorDull Cyan) . pretty
 
 docAnswer :: Answer -> Doc AnsiStyle
 docAnswer answer
-  | null pieces = annotate (bold <> color Green) (pretty "true.")
+  | null pieces = if answerUndefined answer then undefinedDoc "undefined." else annotate (bold <> color Green) (pretty "true.")
+  | answerUndefined answer = hsep (punctuate comma pieces) <+> undefinedDoc "(undefined)"
   | otherwise = hsep (punctuate comma pieces)
   where
     nameOf v = IM.findWithDefault (showVarDefault v) v (answerNames answer)
@@ -67,6 +68,7 @@ docAnswer answer
       | (v, t) <- answerBindings answer
       ]
     residualDocs = [annotate (color Magenta) (pretty r) | r <- answerResiduals answer]
+    undefinedDoc text = annotate (bold <> color Yellow) (pretty text)
     pieces = bindingDocs ++ residualDocs
 
 showSignature :: String -> Signature -> String

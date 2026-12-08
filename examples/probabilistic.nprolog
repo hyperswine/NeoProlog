@@ -1,0 +1,48 @@
+# Probabilistic logic programming in the style of ProbLog: each fact holds
+# independently with a probability, and the probability of a query is the
+# total weight of the worlds in which it can be proved.
+#
+# The interpreter collects the explanations of the query (the sets of
+# probabilistic facts one proof uses), then sums the worlds that contain an
+# explanation. Enumerating worlds is exponential in the number of facts;
+# ProbLog compiles the explanations to a decision diagram instead.
+<- notable.
+
+# Explicit acknowledgements of partiality or conservative proof gaps.
+explain : unsafe.
+holds : unsafe.
+prob : unsafe.
+
+fact 0.6 (edge a b).
+fact 0.3 (edge b c).
+fact 0.8 (edge a c).
+fact 0.5 (edge c d).
+
+rule (path X Y) [edge X Y].
+rule (path X Y) [edge X Z, path Z Y].
+
+# explain Goals Used0 Used: prove the goals, collecting the facts used.
+explain [] E E.
+explain [G | Gs] E0 E <- fact _ G, (member G E0 -> E1 = E0 ; E1 = [G | E0]), explain Gs E1 E.
+explain [G | Gs] E0 E <- rule G Body, explain Body E0 E1, explain Gs E1 E.
+
+# world Facts Chosen Weight: every choice of facts, with its probability.
+world [] [] 1.0.
+world [F | Fs] [F | W] P <- fact Pf F, world Fs W P0, P is P0 * Pf.
+world [F | Fs] W P <- fact Pf F, world Fs W P0, P is P0 * (1.0 - Pf).
+
+holds World Explanations <- member E Explanations, subset_of E World, !.
+
+subset_of [] _.
+subset_of [X | Xs] W <- member X W, subset_of Xs W.
+
+prob Query P <-
+  findall E (explain [Query] [] E) Explanations,
+  findall F (fact _ F) Facts,
+  findall Pw (world Facts W Pw, holds W Explanations) Weights,
+  sum_list Weights P.
+
+# a reaches c directly (0.8) or through b (0.6 * 0.3): 1 - 0.2 * 0.82.
+> prob (path a c) P?
+# and d through c: 0.836 * 0.5.
+> prob (path a d) P?

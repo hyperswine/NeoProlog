@@ -230,6 +230,25 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             "follows propose, 15 offers: ada-jo ben-lea cal-ivy dan-pam eli-mia finn-nia gus-ola hal-kim",
             "], N = 7\n", "no elective: [eli]", "> fair_admission\ntrue.",
             "S = cara\nS = eli\nS = gus\n"],
+        "win_game.nprolog": [
+            "> win X\nX = c\nX = a (undefined)\nX = b (undefined)\n",
+            "> lost X\nX = a (undefined)\nX = b (undefined)\nX = d\n",
+            "X = bob\nX = barber (undefined)\n", "> isolated X\nX = 4\n"],
+        "theorem_prover.nprolog": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
+        "probabilistic.nprolog": ["P = 0.836", "P = 0.418"],
+        "program_induction.nprolog": [
+            "Program = [clause chain [target, parent, parent]]",
+            "Program = [clause chain [target, parent, target], clause ident [target, parent]]"],
+        "backwards_interpreter.nprolog": [
+            "V = pr (num 3) (num 3)",
+            "Programs = [pair (num 1) (num 1), app (lam _0 (var _0)) (pair (num 1) (num 1))]",
+            "F = lam _0 (pair (var _0) (var _0))"],
+        "partial_evaluation.nprolog": [
+            "Zs = [1, 2, 3 | Ys], Residue = true",
+            "Residue = (_0 is X * 1 , _1 is X * _0) , P is X * _1"],
+        "logical_form.nprolog": [
+            "LF = all _0 (imp (man _0) (ex _1 (and (woman _1) (loves _0 _1))))",
+            "LF = loves john mary", "\"woman\"]\ntrue.", "\"sleeps\"]\nfalse."],
         "database_access.nprolog": [
             "none: 148 reachable states", "careless: 365 reachable states",
             "readers_first: 397 reachable states", "turnstile: 787 reachable states",

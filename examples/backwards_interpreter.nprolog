@@ -1,0 +1,40 @@
+# An interpreter run backwards, as in miniKanren's relational interpreters.
+#
+# `eval Expr Env Value` is a relation, so the same clauses evaluate a
+# program, and find programs with a given value. The search is depth first,
+# so synthesis bounds the size of the program it builds.
+<- notable.
+
+# Explicit acknowledgements of partiality: evaluation need not end.
+eval : unsafe.
+synthesise : unsafe.
+
+eval (num N) _ (num N).
+eval (var X) Env V <- member (bind X V) Env.
+eval (lam X Body) Env (closure X Body Env).
+eval (app F A) Env V <- eval F Env (closure X Body Env2), eval A Env Arg, eval Body [bind X Arg | Env2] V.
+eval (pair A B) Env (pr Va Vb) <- eval A Env Va, eval B Env Vb.
+
+# sized Expr Depth: expressions nested at most Depth deep.
+sized (num _) _.
+sized (var _) _.
+sized (lam _ B) D <- D > 0, D1 is D - 1, sized B D1.
+sized (pair A B) D <- D > 0, D1 is D - 1, sized A D1, sized B D1.
+sized (app F A) D <- D > 0, D1 is D - 1, sized F D1, sized A D1.
+
+synthesise Expr Value Depth <- sized Expr Depth, eval Expr [] Value.
+
+# Forwards: ((lambda x. (x, x)) 3).
+> eval (app (lam x (pair (var x) (var x))) (num 3)) [] V?
+
+# Backwards: every program of depth 2 whose value is the pair (1, 1).
+> findall E (synthesise E (pr (num 1) (num 1)) 2) Programs?
+
+# Programming by example: a function body that maps 7 to (7, 7) and 8 to
+# (8, 8). One example alone is satisfied by a constant; two are not.
+by_example : unsafe.
+by_example (lam X Body) <- sized Body 2,
+  eval (app (lam X Body) (num 7)) [] (pr (num 7) (num 7)),
+  eval (app (lam X Body) (num 8)) [] (pr (num 8) (num 8)).
+
+> once (by_example F)?

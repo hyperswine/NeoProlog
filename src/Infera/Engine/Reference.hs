@@ -51,6 +51,7 @@ import qualified Data.Set as Set
 import Data.Char (toLower, toUpper)
 import qualified Infera.TermToolkit as Toolkit
 import Infera.Standard (expandStandard)
+import Infera.Stratification (needsWellFounded)
 import Infera.Arith
 import Infera.CLP
 import Infera.Error
@@ -92,6 +93,9 @@ data SolverState = SolverState
     ssOutput :: [OutputEvent],
     ssOutLen :: !Int,
     ssTables :: Map Term TableEntry,
+    -- | This derivation rests on a goal that is undefined in the
+    -- well-founded model, so its answer is undefined rather than true.
+    ssUndefined :: !Bool,
     -- | Facts of dynamic predicates (assert/retract), canonical with their
     -- variable counts, per predicate in assertion order.
     ssDynamic :: Map PredKey [(Term, Int)]
@@ -105,17 +109,72 @@ data SearchItem
     CutMarker !Int
   | -- | An answer stream consumed an incomplete table (tabling bookkeeping).
     ConsumedIncomplete Term
+  | -- | The evaluation read an unfinished table through a negation, or a
+    -- finished table with undefined answers: its result holds for one
+    -- truth mode only.
+    ThreeValued
+  | -- | A goal read in the possible mode has no estimate yet, so it may be
+    -- true. The enclosing negation fails.
+    MaybeTrue
+  | -- | A tabled call the subgoal table does not hold yet.
+    NewSubgoal Term
+  | -- | A subgoal was read from the estimates of earlier rounds.
+    EstimateRead Term
 
 type Search = [SearchItem]
+
+type TableAnswer = (Term, Int, [OutputEvent])
+
+-- | How a goal is being evaluated under the well-founded semantics.
+--
+-- 'Top' is ordinary evaluation: finished tables are three-valued, and a
+-- derivation that uses an undefined answer is marked ('ssUndefined').
+-- Inside a tabled fixpoint every evaluation is two-valued: 'Certain'
+-- derives what is true, 'Possible' what is true or undefined. Negation
+-- switches between the two.
+data Truth = Top | Certain | Possible deriving (Eq, Show)
+
+data Wfs = Wfs
+  { wMode :: !Truth,
+    -- | Number of enclosing negations.
+    wDepth :: !Int,
+    -- | Negation depth at which each unfinished tabled call was entered.
+    wStack :: Map Term Int,
+    -- | Estimates of the subgoals from earlier rounds: an underestimate
+    -- of the true answers, and an overestimate of the answers that are
+    -- true or undefined (absent: nothing is known).
+    wCertain :: Map Term [TableAnswer],
+    wPossible :: Map Term [TableAnswer],
+    -- | Set while a subgoal table is being evaluated: tabled calls read
+    -- it instead of starting their own fixpoint.
+    wTable :: Maybe Subgoals
+  }
+
+data Subgoals = Subgoals
+  { -- | The answers of this round so far.
+    sgWorking :: Map Term [TableAnswer],
+    sgKnown :: Set Term,
+    -- | Calls whose answers carry constraints: evaluated in place.
+    sgPlain :: Set Term
+  }
 
 data Env = Env
   { envProg :: Program,
     -- | Contents of files preloaded for read_file / phrase_from_file.
-    envFiles :: Map String String
+    envFiles :: Map String String,
+    -- | The program negates through tabled recursion: every tabled call
+    -- is evaluated by the subgoal table ('subgoalModel').
+    envUnstratified :: Bool,
+    envWfs :: Wfs
   }
 
 mkEnv :: Program -> Env
-mkEnv prog = Env prog (progFiles prog)
+mkEnv prog = Env prog (progFiles prog) (needsWellFounded prog) (Wfs Top 0 Map.empty Map.empty Map.empty Nothing)
+
+-- | The key under which the undefined answers of a finished table are
+-- stored, beside the entry holding its true answers.
+undefinedKey :: Term -> Term
+undefinedKey key = Compound "$undefined" [key]
 
 -- | No resolution depth limit by default: a search is bounded by memory,
 -- and exhausting the heap is reported as an out-of-memory fault (see
@@ -146,6 +205,7 @@ initialState fresh =
       ssOutput = [],
       ssOutLen = 0,
       ssTables = Map.empty,
+      ssUndefined = False,
       ssDynamic = Map.empty
     }
 
@@ -190,6 +250,10 @@ passThrough items = [i | i <- items, keep i]
     keep (BranchError _) = True
     keep BranchExhausted = True
     keep (ConsumedIncomplete _) = True
+    keep ThreeValued = True
+    keep MaybeTrue = True
+    keep (NewSubgoal _) = True
+    keep (EstimateRead _) = True
     keep _ = False
 
 -- | Split a sub-search at its first solution: the items before it and the
@@ -606,15 +670,38 @@ ifThenElse env fuel st c t e =
                     else pre ++ solveGoal env fuel st e
 
 negation :: Env -> Int -> SolverState -> Term -> Search
-negation env fuel st g =
-  let sub = solveGoal env fuel st g
-   in case firstFound sub of
-        (pre, Just _) -> [i | i@(ConsumedIncomplete _) <- pre]
-        (pre, Nothing) ->
-          let errors = [i | i@(BranchError _) <- pre]
-           in if not (null errors)
-                then pre
-                else if any isExhausted pre then pre else pre ++ [Found st]
+negation env fuel st g = scan [] False sub
+  where
+    w = envWfs env
+    mode = wMode w
+    inner = env {envWfs = w {wDepth = wDepth w + 1, wMode = case mode of Top -> Top; Certain -> Possible; Possible -> Certain}}
+    sub = solveGoal inner fuel st {ssUndefined = False} g
+    notes pre = [i | i <- pre, note i]
+    note (ConsumedIncomplete _) = True
+    note ThreeValued = True
+    note (NewSubgoal _) = True
+    note (EstimateRead _) = True
+    note _ = False
+    isMaybe MaybeTrue = True
+    isMaybe _ = False
+    -- An undefined solution does not refute the negation, it makes it
+    -- undefined: look for a true one among the rest.
+    scan acc undefined items = case items of
+      Found found : rest
+        | mode == Top && ssUndefined found -> scan acc True rest
+        | otherwise -> notes (reverse acc)
+      CutMarker _ : rest -> scan acc undefined rest
+      item : rest -> scan (item : acc) undefined rest
+      [] ->
+        let pre = reverse acc
+         in if any isError pre || any isExhausted pre
+              then filter (not . isMaybe) pre
+              else
+                if any isMaybe pre
+                  then notes pre
+                  else pre ++ [Found st {ssUndefined = ssUndefined st || undefined}]
+    isError (BranchError _) = True
+    isError _ = False
 
 findAll :: Env -> Int -> SolverState -> Term -> Term -> Term -> Search
 findAll env fuel st tmpl g l =
@@ -627,7 +714,7 @@ findAll env fuel st tmpl g l =
       pass = passThrough sub
       -- output produced by the collected solutions, in order
       outputs = concat [reverse (take (ssOutLen st' - ssOutLen st) (ssOutput st')) | st' <- founds]
-      st1 = (foldl' (flip emit) st outputs) {ssFresh = fresh'}
+      st1 = (foldl' (flip emit) st outputs) {ssFresh = fresh', ssUndefined = ssUndefined st || any ssUndefined founds}
    in case [e | e@(BranchError _) <- pass] of
         (e : _) -> [i | i@(ConsumedIncomplete _) <- pass] ++ [e]
         [] -> pass ++ checked st1 (storeUnify (ssStore st1) l (mkList results Nothing))
@@ -671,7 +758,7 @@ bagOf unique env fuel st template quantified target =
       groups = groupBy (\(a,_,_) (b,_,_) -> a == b) (sortBy (\(a,_,_) (b,_,_) -> Toolkit.compareTerms a b) entries)
       issues = passThrough sub
       outputs = concat [reverse (take (ssOutLen s - ssOutLen st) (ssOutput s)) | s <- founds]
-      base = (foldl' (flip emit) st outputs) {ssFresh=next}
+      base = (foldl' (flip emit) st outputs) {ssFresh=next, ssUndefined = ssUndefined st || any ssUndefined founds}
       answer xs = case xs of
         [] -> []
         (_,key,_):_ ->
@@ -708,7 +795,14 @@ renameApart start terms = let (final, renamed) = mapAccumL one start terms in (r
 -- bindings and output survive only for that answer. An error or incomplete
 -- search cannot establish a minimum and therefore produces no winning answer.
 minimizeGoal :: Env -> Int -> SolverState -> Term -> Term -> Search
-minimizeGoal env fuel st cost g = finishMinimum (foldl' step (Nothing, []) (opaque (solveGoal env fuel st g)))
+minimizeGoal env fuel st cost g = case wTable (envWfs env) of
+  -- Inside a subgoal table every read leaves bookkeeping items; only
+  -- errors and exhaustion withhold the minimum.
+  Just _ ->
+    let (best, issues) = foldl' step (Nothing, []) (opaque (solveGoal env fuel st g))
+        hard = [i | i <- issues, case i of BranchError _ -> True; BranchExhausted -> True; _ -> False]
+     in if null hard then reverse issues ++ maybe [] (\(_, winner) -> [Found winner]) best else reverse issues
+  Nothing -> finishMinimum (foldl' step (Nothing, []) (opaque (solveGoal env fuel st g)))
   where
     step (best, issues) (Found candidate) = case evalIntExpr (subst candidate) cost of
       Left err -> (best, BranchError err : issues)
@@ -947,6 +1041,167 @@ tryClause env fuel st base goal cl =
 
 -- ─── TABLING ─────────────────────────────────────────────────────────────────
 
+-- | The outcome of one fixpoint of a tabled call.
+data Round = Round
+  { rdAnswers :: [TableAnswer],
+    rdSet :: Set Term,
+    -- | Unfinished callers this evaluation read.
+    rdDeps :: [Term],
+    rdOthers :: [SearchItem],
+    -- | The tables finished meanwhile, without this call's own entry.
+    rdTables :: Map Term TableEntry,
+    -- | An answer carried constraints: the call cannot be tabled.
+    rdUnsafe :: Bool,
+    rdGaveUp :: Bool,
+    rdThree :: Bool
+  }
+
+-- | One evaluation of a subgoal's clauses against the subgoal table.
+data Eval = Eval
+  { evAnswers :: [TableAnswer],
+    -- | Subgoals whose answers of this round it read.
+    evReads :: Set Term,
+    -- | Subgoals it read from the estimates of earlier rounds.
+    evEstimates :: Set Term,
+    evNew :: [Term],
+    evThree :: Bool,
+    evOthers :: [SearchItem],
+    evUnsafe :: Bool
+  }
+
+-- | The well-founded model of a tabled call and of every tabled call it
+-- reaches: the finished table entries (true answers under each call,
+-- undefined answers under its 'undefinedKey'), errors met on the way, and
+-- the calls that could not be tabled.
+--
+-- Every call is a subgoal of one table and is evaluated at most once per
+-- change of what it reads, so the cost is polynomial in the table.  The
+-- model is Van Gelder's alternating fixpoint.  A possible round
+-- overestimates the answers: a negated subgoal is read from the certain
+-- estimates.  A certain round underestimates them: a negated subgoal is
+-- read from the possible estimates.  Certain estimates only grow and
+-- possible ones only shrink, so the pair converges, to the true answers
+-- and to the answers that are true or undefined.  A program that never
+-- reads a subgoal through a negation is finished by the first round.
+subgoalModel :: Env -> Int -> SolverState -> Term -> ([SearchItem], Map Term TableEntry, Set Term)
+subgoalModel env fuel st0 leader = attempt Set.empty
+  where
+    done = Map.filter teComplete (ssTables st0)
+
+    attempt untabled = case model untabled of
+      Left key -> attempt (Set.insert key untabled)
+      Right (others, entries) -> (others, entries, untabled)
+
+    model untabled = do
+      (first, order, info) <- runRound Possible Map.empty Map.empty [leader] Map.empty Map.empty [leader]
+      if not (any evThree (Map.elems info))
+        then Right (issues [info], entries order first Map.empty)
+        else alternate order Map.empty first Nothing (Just (Map.empty, Map.empty, first, info))
+      where
+        -- A round only evaluates the subgoals whose estimates changed
+        -- since the last round of its mode, and what reads them. Certain
+        -- answers only grow, so a certain round continues from the last
+        -- one. Possible answers only shrink, so a possible round forgets
+        -- the answers of every subgoal that depends on a change and keeps
+        -- the rest.
+        alternate order certain possible lastCertain lastPossible = do
+          let (seedC, infoSeedC, dirtyC) = resume False lastCertain order certain possible
+          (lower, order1, infoC) <- runRound Certain certain possible order seedC infoSeedC dirtyC
+          let certain' = Map.unionWith unionAnswers certain lower
+              (seedP, infoSeedP, dirtyP) = resume True lastPossible order1 certain' possible
+          (upper, order2, infoP) <- runRound Possible certain' possible order1 seedP infoSeedP dirtyP
+          let possible' = Map.foldlWithKey' (\acc key answers -> Map.insertWith (\new old -> commonAnswers old new) key answers acc) possible upper
+          if same certain certain' && same possible possible' && order2 == order
+            then Right (issues [infoC, infoP], entries order2 certain' possible')
+            else
+              alternate order2 certain' possible'
+                (Just (fmap answerSetOf certain, fmap answerSetOf possible, lower, infoC))
+                (Just (fmap answerSetOf certain', fmap answerSetOf possible, upper, infoP))
+
+        resume _ Nothing order _ _ = (Map.empty, Map.empty, order)
+        resume forget (Just (certainThen, possibleThen, working, info)) order certain possible =
+          let changed = Set.union (differing certainThen (fmap answerSetOf certain)) (differing possibleThen (fmap answerSetOf possible))
+              direct = Set.fromList [k | k <- order, maybe True (\ev -> not (Set.disjoint (evEstimates ev) changed)) (Map.lookup k info)]
+              close affected =
+                let more = Set.fromList [k | (k, ev) <- Map.toList info, Set.notMember k affected, not (Set.disjoint (evReads ev) affected)]
+                 in if Set.null more then affected else close (Set.union affected more)
+              affected = if forget then close direct else direct
+              keep m = if forget then Map.withoutKeys m affected else m
+           in (keep working, keep info, [k | k <- order, Set.member k affected])
+        differing a b = Set.fromList [k | k <- Set.toList (Set.union (Map.keysSet a) (Map.keysSet b)), Map.lookup k a /= Map.lookup k b]
+
+        issues infos = concat [evOthers ev | info <- infos, ev <- Map.elems info]
+
+        entries order trues possible =
+          Map.fromList $ concat
+            [ (key, TableEntry True False true trueSet)
+                : [(undefinedKey key, TableEntry True False undefined (answerSetOf undefined)) | not (null undefined)]
+            | key <- order,
+              not (Set.member key untabled),
+              let true = Map.findWithDefault [] key trues
+                  trueSet = answerSetOf true
+                  undefined = [a | a@(t, _, _) <- Map.findWithDefault [] key possible, not (Set.member t trueSet)]
+            ]
+
+        -- The least fixpoint of the subgoals for fixed estimates, from
+        -- the given answers: a subgoal is evaluated again when answers it
+        -- read have changed.
+        runRound mode certain possible order0 working0 info0 dirty0 =
+          go dirty0 (Set.fromList dirty0) working0 info0 (reverse order0) (Set.fromList order0)
+          where
+            go [] _ working info order _ = Right (working, reverse order, info)
+            go (key : dirty) queued working info order known
+              | Set.member key untabled = go dirty (Set.delete key queued) working info order known
+              | evUnsafe ev = Left key
+              | otherwise =
+                  go (dirty ++ fresh ++ readers) (foldr Set.insert queued' (fresh ++ readers)) working' info'
+                    (reverse fresh ++ order) (foldr Set.insert known fresh)
+              where
+                ev = evaluate mode certain possible (Subgoals working known untabled) key
+                queued' = Set.delete key queued
+                changed = answerSetOf (evAnswers ev) /= answerSetOf (Map.findWithDefault [] key working)
+                working' = Map.insert key (evAnswers ev) working
+                info' = Map.insert key ev info
+                fresh = nub [k | k <- evNew ev, not (Set.member k known)]
+                readers =
+                  [ k
+                  | changed,
+                    (k, other) <- Map.toList info',
+                    Set.member key (evReads other),
+                    not (Set.member k queued')
+                  ]
+
+    evaluate mode certain possible table key =
+      let stK = (initialState (length (nub (termVarIds key)))) {ssTables = done, ssDynamic = ssDynamic st0}
+          envK = env {envWfs = Wfs mode 0 Map.empty certain possible (Just table)}
+          items = case functorOf key >>= \k -> lookupPredOrDefault k (envProg env) of
+            Just p -> evalClauses envK fuel stK p key (case key of Compound _ as -> as; _ -> [])
+            Nothing -> []
+          extracted =
+            [ ((answer, length vs, reverse (take (ssOutLen found) (ssOutput found))), bad)
+            | Found found <- items,
+              let (answer, vs) = canonicalize (subst found) key
+                  bad = any (isConstrained (ssStore found)) vs || not (Map.null (ssAttributes found))
+            ]
+          dedup _ [] = []
+          dedup seen (a@(t, _, _) : rest)
+            | Set.member t seen = dedup seen rest
+            | otherwise = a : dedup (Set.insert t seen) rest
+       in Eval
+            { evAnswers = dedup Set.empty (map fst extracted),
+              evReads = Set.fromList [k | ConsumedIncomplete k <- items],
+              evEstimates = Set.fromList [k | EstimateRead k <- items],
+              evNew = [k | NewSubgoal k <- items],
+              evThree = not (null [() | ThreeValued <- items]),
+              evOthers = [i | i@(BranchError _) <- items] ++ [BranchExhausted | any isExhausted items],
+              evUnsafe = any snd extracted
+            }
+
+    unionAnswers old new = let seen = answerSetOf old in old ++ [a | a@(t, _, _) <- new, not (Set.member t seen)]
+    commonAnswers old new = let keep = answerSetOf new in [a | a@(t, _, _) <- old, Set.member t keep]
+    same a b = fmap answerSetOf a == fmap answerSetOf b
+    answerSetOf answers = Set.fromList [t | (t, _, _) <- answers]
+
 -- | Tabled evaluation (linear tabling with fixpoint iteration). Positive
 -- same-variant linear recursion consumes only the preceding round's new
 -- answers. Other recursive shapes retain the general fixpoint evaluator.
@@ -956,12 +1211,14 @@ evalTabled :: Env -> Int -> SolverState -> Pred -> Term -> Search
 evalTabled env fuel st0 p goal
   | any (isConstrained store0) callVars || any (\((v,_),_)->v `elem` callVars) (Map.toList(ssAttributes st0)) = plain st0
   | otherwise = case Map.lookup callKey (ssTables st0) of
-      Just te
-        | teComplete te -> [BranchExhausted | teTruncated te] ++ consumeAnswers st0 (teAnswers te)
-        | otherwise -> ConsumedIncomplete callKey : consumeAnswers st0 (teAnswers te)
-      Nothing -> fixpoint (case deltaClauses of Just _ -> True; Nothing -> False)
-        (0 :: Int) (ssTables st0) [] Set.empty []
+      Just te | teComplete te -> [BranchExhausted | teTruncated te] ++ consumeComplete st0
+      found -> case (wTable wfs, found) of
+        (Just table, _) -> readSubgoal table
+        (Nothing, Just te) -> ConsumedIncomplete callKey : consumeIncomplete te
+        (Nothing, Nothing) -> start
   where
+    wfs = envWfs env
+    depth = wDepth wfs
     store0 = ssStore st0
     s0 = stSubst store0
     (callKey, callVars) = canonicalize s0 goal
@@ -1017,49 +1274,115 @@ evalTabled env fuel st0 p goal
                   Nothing -> False
           _ -> False
 
-    fixpoint useDelta iteration tables answers answerSet delta =
-      let visible = if useDelta then delta else answers
-          st1 = st0 {ssTables = Map.insert callKey (TableEntry False False visible answerSet) tables}
-          items = case (useDelta && iteration > 0, deltaClauses) of
-            (True, Just recursive) ->
-              let base = ssFresh st1
-               in if fuel <= 0 then [BranchExhausted] else
-                    consumeMarkers base (alts
-                      [tryClause env fuel st1 base goal (predClauses p IM.! ci) | ci <- recursive])
-            _ -> evalClauses env fuel st1 p goal argsW
-          founds = [stf | Found stf <- items]
-          extracted = map extract founds
-          unsafe = any (\(_, _, _, bad) -> bad) extracted
-          fresh = dedup answerSet [(a, n, o) | (a, n, o, _) <- extracted]
-          answers' = answers ++ fresh
-          answerSet' = foldl' (\acc (a, _, _) -> Set.insert a acc) answerSet fresh
-          deps = nub [k | ConsumedIncomplete k <- items, k /= callKey]
-          others = [i | i@(BranchError _) <- items] ++ [BranchExhausted | any isExhausted items]
-          completed = Map.unions (Map.filter teComplete tables : [Map.filter teComplete (ssTables stf) | stf <- founds])
-          tables' = Map.union completed (Map.delete callKey tables)
-          converged = null fresh
-          gaveUp = iteration >= maxTableIterations
-          -- Resource exhaustion can make an otherwise independent base clause
-          -- observable on every round. Restart with the general algorithm
-          -- rather than silently dropping such an issue on subsequent rounds.
-          deltaIssue = useDelta && (not (null deps) || not (null others))
-       in if deltaIssue
-            then fixpoint False 0 (ssTables st0) [] Set.empty []
-            else if unsafe
+    -- A finished table, read in the current truth mode.
+    consumeComplete st =
+      let trues = maybe [] teAnswers (Map.lookup callKey (ssTables st))
+          undefined = maybe [] teAnswers (Map.lookup (undefinedKey callKey) (ssTables st))
+          three = [ThreeValued | not (null undefined)]
+       in case wMode wfs of
+            Top -> alts [consumeAnswers st trues, consumeAnswers st {ssUndefined = True} undefined]
+            Certain -> three ++ consumeAnswers st trues
+            Possible -> three ++ consumeAnswers st (trues ++ undefined)
+
+    -- An unfinished table. At the negation depth where the call was
+    -- entered this is ordinary recursion over the answers so far. From
+    -- inside a negation it is a loop through negation, which this
+    -- fixpoint cannot decide: the cycle's leader starts over with the
+    -- subgoal table.
+    consumeIncomplete te = case Map.lookup callKey (wStack wfs) of
+      Just entered | entered /= depth -> ThreeValued : consumeAnswers st0 (teAnswers te)
+      _ -> consumeAnswers st0 (teAnswers te)
+
+    -- A call read from the subgoal table. Outside any negation it reads
+    -- the answers of this round so far; inside one it reads the estimate
+    -- of the current truth mode, fixed for the round.
+    readSubgoal table
+      | Set.member callKey (sgPlain table) = plain st0
+      | depth == 0 = new ++ ConsumedIncomplete callKey : consumeAnswers st0 (Map.findWithDefault [] callKey (sgWorking table))
+      | otherwise = new ++ ThreeValued : EstimateRead callKey : case wMode wfs of
+          Certain -> consumeAnswers st0 (Map.findWithDefault [] callKey (wCertain wfs))
+          _ -> maybe [MaybeTrue] (consumeAnswers st0) (Map.lookup callKey (wPossible wfs))
+      where
+        new = [NewSubgoal callKey | not (Set.member callKey (sgKnown table))]
+
+    -- A call that neither depends on an unfinished caller nor met a third
+    -- truth value is finished by one fixpoint. A call that met one and
+    -- leads its cycle is evaluated again by the subgoal table.
+    start
+      | envUnstratified env = wellFounded
+      | otherwise =
+          let mode0 = case wMode wfs of Top -> Possible; m -> m
+              first = runRound env {envWfs = wfs {wMode = mode0, wStack = Map.insert callKey depth (wStack wfs)}} (ssTables st0)
+           in if rdUnsafe first
+                then plain st0
+                else
+                  if not (null (rdDeps first))
+                    then
+                      map ConsumedIncomplete (rdDeps first)
+                        ++ rdOthers first
+                        ++ [ThreeValued | rdThree first]
+                        ++ consumeAnswers st0 {ssTables = rdTables first} (rdAnswers first)
+                    else
+                      if rdThree first
+                        then wellFounded
+                        else
+                          let entry = TableEntry True (rdGaveUp first) (rdAnswers first) (rdSet first)
+                           in rdOthers first ++ consumeComplete st0 {ssTables = Map.insert callKey entry (rdTables first)}
+
+    wellFounded =
+      let (others, entries, untabled) = subgoalModel env fuel st0 callKey
+       in if Set.member callKey untabled
             then plain st0
-            else
-              if converged || gaveUp
-                then
-                  let tables'' =
-                        if null deps
-                          then Map.insert callKey (TableEntry True (not converged) answers' answerSet') tables'
-                          else tables'
-                      stC = st0 {ssTables = tables''}
-                   in map ConsumedIncomplete deps
-                        ++ others
-                        ++ [BranchExhausted | gaveUp]
-                        ++ consumeAnswers stC answers'
-                else fixpoint useDelta (iteration + 1) tables' answers' answerSet' fresh
+            else others ++ consumeComplete st0 {ssTables = Map.union entries (ssTables st0)}
+
+    -- One least fixpoint of the call's clauses in a fixed environment.
+    runRound envR base = fixpoint (case deltaClauses of Just _ -> True; Nothing -> False) (0 :: Int) base [] Set.empty []
+      where
+        fixpoint useDelta iteration tables answers answerSet delta =
+          let visible = if useDelta then delta else answers
+              st1 = st0 {ssTables = Map.insert callKey (TableEntry False False visible answerSet) tables}
+              items = case (useDelta && iteration > 0, deltaClauses) of
+                (True, Just recursive) ->
+                  let base' = ssFresh st1
+                   in if fuel <= 0 then [BranchExhausted] else
+                        consumeMarkers base' (alts
+                          [tryClause envR fuel st1 base' goal (predClauses p IM.! ci) | ci <- recursive])
+                _ -> evalClauses envR fuel st1 p goal argsW
+              founds = [stf | Found stf <- items]
+              extracted = map extract founds
+              unsafe = any (\(_, _, _, bad) -> bad) extracted
+              fresh = dedup answerSet [(a, n, o) | (a, n, o, _) <- extracted]
+              answers' = answers ++ fresh
+              answerSet' = foldl' (\acc (a, _, _) -> Set.insert a acc) answerSet fresh
+              deps = nub [k | ConsumedIncomplete k <- items, k /= callKey]
+              others = [i | i@(BranchError _) <- items] ++ [BranchExhausted | any isExhausted items]
+              completed = Map.unions (Map.filter teComplete tables : [Map.filter teComplete (ssTables stf) | stf <- founds])
+              tables' = Map.union completed (Map.delete callKey tables)
+              converged = null fresh
+              gaveUp = iteration >= maxTableIterations
+              -- Resource exhaustion can make an otherwise independent base clause
+              -- observable on every round. Restart with the general algorithm
+              -- rather than silently dropping such an issue on subsequent rounds.
+              deltaIssue = useDelta && (not (null deps) || not (null others))
+              blank = Round [] Set.empty [] [] base True False False
+           in if deltaIssue
+                then fixpoint False 0 base [] Set.empty []
+                else if unsafe
+                then blank
+                else
+                  if converged || gaveUp
+                    then
+                      Round
+                        { rdAnswers = answers',
+                          rdSet = answerSet',
+                          rdDeps = deps,
+                          rdOthers = others ++ [BranchExhausted | gaveUp],
+                          rdTables = tables',
+                          rdUnsafe = False,
+                          rdGaveUp = not converged,
+                          rdThree = not (null [() | ThreeValued <- items])
+                        }
+                    else fixpoint useDelta (iteration + 1) tables' answers' answerSet' fresh
 
     extract stf =
       let sf = subst stf
@@ -1107,7 +1430,9 @@ solveQuery prog q =
           _->[]
 
 data Answer = Answer
-  { answerBindings :: [(String, Term)],
+  { -- | Undefined in the well-founded model: neither true nor false.
+    answerUndefined :: Bool,
+    answerBindings :: [(String, Term)],
     -- | Residual domains and constraints, rendered.
     answerResiduals :: [String],
     answerOutput :: [OutputEvent],
@@ -1156,7 +1481,8 @@ projectAnswer q st =
       residualConstraints = [render (deepWalk s (constraintTerm c)) | c <- relevant]
       displayNames = IM.fromList [(v, nameOf v) | t <- map snd bindings, v <- termVars t]
    in Answer
-        { answerBindings = bindings,
+        { answerUndefined = ssUndefined st,
+          answerBindings = bindings,
           answerResiduals = residualDomains ++ residualConstraints ++ map (render . deepWalk s) (ssResidualGoals st),
           answerOutput = reverse (ssOutput st),
           answerNames = displayNames
@@ -1172,8 +1498,8 @@ projectAnswer q st =
 
 showAnswer :: Answer -> String
 showAnswer answer
-  | null pieces = "true."
-  | otherwise = intercalate ", " pieces
+  | null pieces = if answerUndefined answer then "undefined." else "true."
+  | otherwise = intercalate ", " pieces ++ (if answerUndefined answer then " (undefined)" else "")
   where
     nameOf v = IM.findWithDefault (showVarDefault v) v (answerNames answer)
     pieces =

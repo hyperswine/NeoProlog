@@ -1,0 +1,40 @@
+# A tableau theorem prover for first-order logic, after leanTAP (Beckert and
+# Posegga). The formula is in negation normal form and the prover looks for
+# a contradiction on every branch: `prove F` succeeds when F is
+# unsatisfiable, so a theorem is proved by refuting its negation.
+#
+# Unification in Infera has the occurs check, which this method needs to be
+# sound. The depth bound counts uses of universal formulas and is raised
+# until a proof appears.
+#
+# Formulas: and A B, or A B, all X F, a literal, or n Literal (negation).
+<- notable.
+
+# Explicit acknowledgements of partiality: a search for a proof need not end.
+prove : unsafe.
+refute : unsafe.
+neg : unsafe.
+
+prove (and A B) Un Lits FV D <- !, prove A [B | Un] Lits FV D.
+prove (or A B) Un Lits FV D <- !, prove A Un Lits FV D, prove B Un Lits FV D.
+prove (all X F) Un Lits FV D <- !, D > 0, D1 is D - 1,
+  copy_term (t X F FV) (t X1 F1 FV), append Un [all X F] Un1,
+  prove F1 Un1 Lits [X1 | FV] D1.
+prove Lit _ Lits _ _ <- neg Lit Opposite, member L Lits, L = Opposite.
+prove Lit [Next | Un] Lits FV D <- prove Next Un [Lit | Lits] FV D.
+
+neg (n A) A <- !.
+neg A (n A).
+
+# The smallest depth at which the formula is refuted, up to 8.
+refute F D D <- prove F [] [] [] D, !.
+refute F D R <- D < 8, D1 is D + 1, refute F D1 R.
+
+# p a, and every p x gives p (f x), so p (f (f a)): two instances needed.
+> refute (and (all X (or (n (p X)) (p (f X)))) (and (p a) (n (p (f (f a)))))) 0 Depth?
+
+# Everything is mortal and Socrates is not: one instance.
+> refute (and (all Y (mortal Y)) (n (mortal socrates))) 0 Depth?
+
+# A satisfiable formula has no refutation at any depth tried.
+> not (refute (and (all Z (or (n (p Z)) (q Z))) (p a)) 0 _)?

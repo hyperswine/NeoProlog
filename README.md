@@ -233,6 +233,15 @@ reverses the ordering; this does not change term identity.
   explicit tables deduplicate them. An infinite generator needs `notable`
   because a table collects its entire answer set before returning. Calls
   involving constrained variables are never tabled.
+* **Negation through recursion** has the well-founded semantics. A goal
+  that depends on its own negation (`r <- not r.`, or a drawn position in
+  `win X <- move X Y, not (win Y).`) is neither true nor false: its answer is
+  printed as `undefined.` or with ` (undefined)` after the bindings, and
+  goals built on it are undefined too. Negation that does not pass through
+  its own definition is two-valued as before. Programs that need this run on
+  the reference engine. See
+  [docs/2026-12-08-WELL-FOUNDED.md](docs/2026-12-08-WELL-FOUNDED.md) and
+  `examples/win_game.nprolog`.
 * **Cut** uses explicit choice-stack barriers. It is transparent through `,`,
   `;` and the selected arm of `->`; `call`, `not`, `once`, `findall` and an
   if-then-else condition have isolated cut scopes. The public lazy search
@@ -412,6 +421,13 @@ results (`infera examples/queens.nprolog`):
 | `timetable.nprolog` | a school week of teachers, courses, rooms and students | search plus CLP(Z) with reification; rules rechecked as queries |
 | `stable_matching.nprolog` | Gale-Shapley pairing, all stable pairings, electives with seats | list algorithms, a theorem checked on an instance |
 | `database_access.nprolog` | readers and writers sharing a database, four protocols | tabling as a model checker, shortest failing runs, fair loops |
+| `win_game.nprolog` | won, lost and drawn positions; the barber paradox | negation through recursion, the well-founded semantics |
+| `theorem_prover.nprolog` | first-order theorems by refutation | a leanTAP tableau, sound unification, iterative deepening |
+| `probabilistic.nprolog` | the probability of a path over uncertain edges | a ProbLog-style interpreter: explanations, then worlds |
+| `program_induction.nprolog` | learning grandparent and ancestor from examples | Metagol-style meta-interpretive learning with metarules |
+| `backwards_interpreter.nprolog` | programs with a given value; programming by example | a relational interpreter run backwards |
+| `partial_evaluation.nprolog` | specialising append and power to known input | unfolding with `clause` |
+| `logical_form.nprolog` | sentences to logic, and their truth in a model | a grammar that builds meanings, as in CHAT-80 |
 | `sudoku4.nprolog` | 4x4 Sudoku, unique clues, contradictions, all 288 grids | CLP(Z), global distinctness, separate model and labeling |
 | `river_crossing.nprolog` | wolf, goat and cabbage; both shortest safe plans | bounded search, iterative deepening, plan replay |
 | `job_shop.nprolog` | three jobs sharing a cutter and drill | precedence, reified non-overlap, minimum makespan |

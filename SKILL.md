@@ -82,6 +82,8 @@ wrong sort gives `sort error`, a failing `det` gives `determinism error`.
    finite facts terminates. But a table computes *every* answer before returning the first (and drops duplicates): an
    infinite generator hangs under `once`, and searches slow down. Use `name : notable.` or `<- notable.`; force memoisation
    with `name : table.`
+   Negation through tabled recursion has the well-founded semantics: `r <- not r.` answers `undefined.`, and such
+   answers print as `X = a (undefined)`. These programs run on the slower reference engine.
 2. **No exceptions.** No `catch`/`throw`. A goal succeeds, fails, or faults. Bugs (division by zero, unknown predicate,
    unbound arithmetic) are faults and cannot be caught: `(X is 1 / 0 -> a ; b)` is still an error. Expected problems are
    values: `ok H`, `err enoent`, `eof`.

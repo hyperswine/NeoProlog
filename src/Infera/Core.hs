@@ -15,7 +15,8 @@ module Infera.Core
   )
 where
 
-import Infera.AttributeSupport (usesAttributes, attributeNames)
+import Infera.AttributeSupport (attributeNames)
+import Infera.Stratification (needsReference)
 import Data.List (isInfixOf)
 import qualified Infera.Engine.Reference as Reference
 import Infera.Syntax (queryGoals)
@@ -33,7 +34,7 @@ import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 -- query, so the two prefixes agree. (Nothing is reserved for a future
 -- program-level rejection; every program currently starts on the core.)
 solveQuery :: Program -> Query -> Maybe Search
-solveQuery program query | usesAttributes program (queryGoals query) = Just (Reference.solveQuery program query)
+solveQuery program query | needsReference program (queryGoals query) = Just (Reference.solveQuery program query)
 solveQuery program query = unsafePerformIO $ do
   (_, first) <- runCore program query
   Just <$> stream (0 :: Int) first
@@ -49,7 +50,7 @@ solveQuery program query = unsafePerformIO $ do
 
 -- | 'solveQuery' with an explicit initial collection threshold in cells.
 solveQueryWith :: Int -> Program -> Query -> Maybe Search
-solveQueryWith _ program query | usesAttributes program (queryGoals query) = Just (Reference.solveQuery program query)
+solveQueryWith _ program query | needsReference program (queryGoals query) = Just (Reference.solveQuery program query)
 solveQueryWith limit program query = unsafePerformIO $ do
   (_, first) <- runCoreWith limit program query
   Just <$> stream (0 :: Int) first
@@ -73,7 +74,7 @@ solveQueryOrFallback program query =
 -- half comes from its loaded image, so this compiles only the query's goals
 -- and starts no machine.
 coreSupports :: Program -> Query -> Maybe String
-coreSupports program query | usesAttributes program (queryGoals query) = Just "attributed variables use the interpreter"
+coreSupports program query | needsReference program (queryGoals query) = Just "attributed variables use the interpreter"
 coreSupports program query = unsafePerformIO $ do
   scope <- programScope program
   compiled <- compileProgram scope query
@@ -85,7 +86,7 @@ coreSupports program query = unsafePerformIO $ do
 -- | Run a query to completion on the core alone: the item count, or the
 -- reason the run was abandoned.
 coreOutcome :: Program -> Query -> IO (Either String Int)
-coreOutcome program query | usesAttributes program (queryGoals query) = pure (Left "attributed variables use the interpreter")
+coreOutcome program query | needsReference program (queryGoals query) = pure (Left "attributed variables use the interpreter")
 coreOutcome program query = do
   (_, first) <- runCore program query
   let go count next = do

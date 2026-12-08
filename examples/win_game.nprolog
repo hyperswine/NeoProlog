@@ -1,0 +1,52 @@
+# Negation through recursion: the well-founded semantics.
+#
+# A position is won if some move leads to a position that is not won. On a
+# board with a cycle that sentence does not decide every position: Infera
+# answers true, false or undefined, where undefined means neither can be
+# derived (in a game: the position is a draw by repetition).
+#
+#   a <-> b -> c -> d
+#
+# d has no move, so it is lost; c moves to d, so it is won. From b, moving
+# to c loses and moving to a only returns: a and b are drawn.
+move a b.
+move b a.
+move b c.
+move c d.
+
+win X <- move X Y, not (win Y).
+
+position a.
+position b.
+position c.
+position d.
+
+lost X <- position X, not (win X).
+
+# An undefined answer is marked. A goal built on one is undefined too.
+> win X?
+> lost X?
+
+# The barber shaves everyone who does not shave themselves. Whether the
+# barber shaves the barber is undefined; everyone else is decided.
+person barber.
+person ann.
+person bob.
+shaves ann ann.
+shaves barber X <- person X, not (shaves X X).
+
+> shaves barber X?
+
+# Negation that does not pass through its own definition is two-valued, as
+# before: no answer here is undefined.
+edge 1 2.
+edge 2 3.
+node 1.
+node 2.
+node 3.
+node 4.
+reach X Y <- edge X Y.
+reach X Y <- reach X Z, edge Z Y.
+isolated X <- node X, not (reach X _), not (reach _ X).
+
+> isolated X?
