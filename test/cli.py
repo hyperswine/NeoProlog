@@ -307,3 +307,117 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and "Result = 120" in result.stdout, result
     print("DCG newline, dynamic declaration and portable module acceptance passed")
+
+    # Well-founded CLI reporting (docs/2026-12-08-WELL-FOUNDED.md, "Not done").
+    def wf_check(name, source, stdin=False):
+        target = root / name
+        target.write_text(source)
+        args = [binary, "check", "--json"] + (["--stdin", str(target)] if stdin else [str(target)])
+        result = subprocess.run(args, cwd=root, input=source if stdin else None,
+                                capture_output=True, text=True, timeout=20)
+        rows = [d for d in json.loads(result.stdout)["diagnostics"]
+                if d["code"].startswith("well-founded")]
+        return result, rows
+
+    def wf_run(name, source):
+        target = root / name
+        target.write_text(source)
+        return subprocess.run([binary, "run", str(target)], cwd=root,
+                              capture_output=True, text=True, timeout=20)
+
+    undefined_note = "undefined: main is undefined in the well-founded model"
+
+    # check: one note per tabled predicate of a negative cycle, located at its
+    # first clause, and one note that the program runs on the reference engine.
+    game = (examples / "win_game.nprolog").read_text()
+    result, game_rows = wf_check("win_game.nprolog", game)
+    assert result.returncode == 0, result
+    assert [(d["code"], d["severity"], d["range"]["start"]["line"]) for d in game_rows] == [
+        ("well-founded-semantics", "information", 34),
+        ("well-founded-semantics", "information", 16),
+        ("well-founded-reference-engine", "information", 16)], game_rows
+    assert game_rows[0]["message"].startswith("shaves/2 is evaluated under the well-founded semantics"), game_rows
+    assert "(win/1)" in game_rows[1]["message"] and "true, false or undefined" in game_rows[1]["message"], game_rows
+    assert "reference engine" in game_rows[2]["message"] and "shaves/2; win/1" in game_rows[2]["message"], game_rows
+    # Mutual negation names both predicates of the cycle.
+    _, three_rows = wf_check("three_valued.nprolog", (examples / "three_valued.nprolog").read_text())
+    mutual = [d["message"] for d in three_rows if d["message"].startswith("dry/0")]
+    assert len(mutual) == 1 and "(dry/0, rain/0)" in mutual[0], three_rows
+    # The unsaved-buffer path reports the same notes.
+    _, buffer_rows = wf_check("win_game.nprolog", game, stdin=True)
+    assert [(d["code"], d["message"], d["range"]) for d in buffer_rows] == [(d["code"], d["message"], d["range"]) for d in game_rows], (buffer_rows, game_rows)
+    # Text output carries the notes on stderr and still says ok.
+    text_result = subprocess.run([binary, "check", str(root / "win_game.nprolog")], cwd=root,
+                                 capture_output=True, text=True, timeout=20)
+    assert text_result.returncode == 0 and ": ok" in text_result.stdout, text_result
+    assert "information [well-founded-semantics]" in text_result.stderr, text_result
+    assert "information [well-founded-reference-engine]" in text_result.stderr, text_result
+    # Stratified negation, and negation through untabled recursion, are
+    # two-valued and not routed, so they get no note.
+    for name, source in [
+        ("stratified.nprolog", "p a.\nq X <- p X, not (r X).\nr b.\n> q X?\n"),
+        ("untabled.nprolog", "<- notable.\ns <- not s.\n> s?\n"),
+        ("plain.nprolog", "p 1.\n> p X?\n"),
+    ]:
+        result, game_rows = wf_check(name, source)
+        assert result.returncode == 0 and game_rows == [], (name, game_rows)
+    # Only the shipped examples that negate through tabled recursion are noted.
+    noted = sorted(example.name for example in examples.glob("*.nprolog")
+                   if wf_check(example.name, example.read_text())[1])
+    assert noted == ["three_valued.nprolog", "win_game.nprolog"], noted
+    print("Well-founded check diagnostics acceptance passed")
+
+    # run: an undefined main is not a success. It exits 1 like a failed main,
+    # but says so on stderr; a true main exits 0 and a failed one is silent.
+    result = wf_run("wf_true.nprolog", 'main : io.\nmain _ -> {true}, say "yes".\n')
+    assert result.returncode == 0 and result.stdout == "yes" and result.stderr == "", result
+    result = wf_run("wf_fail.nprolog", 'main : io.\nmain _ -> {fail}, say "no".\n')
+    assert result.returncode == 1 and result.stdout == "" and result.stderr == "", result
+    for name, body, output in [
+        ("wf_undef.nprolog", '{r}, say "r".', "r"),
+        ("wf_not.nprolog", '{not r}, say "nr".', "nr"),
+        ("wf_later.nprolog", 'say "before", {r}, say "after".', "beforeafter"),
+        ("wf_ite.nprolog", '({r} -> say "then" ; say "else").', "then"),
+        ("wf_conj.nprolog", '{r, true}, say "c".', "c"),
+        ("wf_rule.nprolog", '{u}, say "u".', "u"),
+        ("wf_game.nprolog", '{win a}, say "a".', "a"),
+    ]:
+        source = ("r <- not r.\nu <- r.\nmove a b.\nmove b a.\nwin X <- move X Y, not (win Y).\n"
+                  "main : io.\nmain _ -> " + body + "\n")
+        result = wf_run(name, source)
+        assert result.returncode == 1 and result.stdout == output, (name, result)
+        assert result.stderr.strip() == undefined_note, (name, result)
+    # A parse that rests on an undefined goal is undefined too.
+    (root / "wf_in.txt").write_text("ok")
+    result = wf_run("wf_phrase.nprolog",
+                    'r <- not r.\nline -> "ok", {r}.\nmain : io.\nmain _ -> phrase_from_file (line) "wf_in.txt", say "parsed".\n')
+    assert result.returncode == 1 and result.stdout == "parsed" and result.stderr.strip() == undefined_note, result
+    # Decided goals in the same program keep their status: a won position is
+    # true, a lost one is false.
+    result = wf_run("wf_won.nprolog",
+                    'move a b.\nmove b a.\nmove b c.\nmove c d.\nwin X <- move X Y, not (win Y).\n'
+                    'main : io.\nmain _ -> {win c}, say "c".\n')
+    assert result.returncode == 0 and result.stdout == "c" and result.stderr == "", result
+    result = wf_run("wf_lost.nprolog",
+                    'move a b.\nmove b a.\nmove b c.\nmove c d.\nwin X <- move X Y, not (win Y).\n'
+                    'main : io.\nmain _ -> {not (win d)}, say "d".\n')
+    assert result.returncode == 0 and result.stdout == "d" and result.stderr == "", result
+    # An undefined goal followed by failure makes main fail, not undefined.
+    result = wf_run("wf_undef_fail.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, {fail}.\n')
+    assert result.returncode == 1 and result.stderr == "", result
+    # An explicit halt keeps its own status.
+    result = wf_run("wf_halt.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 0.\n')
+    assert result.returncode == 0 and result.stderr == "", result
+    result = wf_run("wf_halt3.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 3.\n')
+    assert result.returncode == 3 and result.stderr == "", result
+    # Dynamic predicates send pure goals to the reference engine as well.
+    result = wf_run("wf_dynamic.nprolog",
+                    'c : dynamic.\nr <- not r.\nmain : io.\nmain _ -> {assert (c 1)}, {r}, say "dyn".\n')
+    assert result.returncode == 1 and result.stdout == "dyn" and result.stderr.strip() == undefined_note, result
+    result = wf_run("wf_dynamic_true.nprolog",
+                    'c : dynamic.\nmain : io.\nmain _ -> {assert (c 1)}, {c 1}, say "dyn".\n')
+    assert result.returncode == 0 and result.stdout == "dyn" and result.stderr == "", result
+    # A fault keeps exit 2.
+    result = wf_run("wf_fault.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, {X is 1 / 0}.\n')
+    assert result.returncode == 2 and "Fault" in result.stderr, result
+    print("Well-founded run exit status acceptance passed")
