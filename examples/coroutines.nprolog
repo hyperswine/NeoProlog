@@ -36,6 +36,14 @@ border sa v.
 border q nsw.
 border nsw v.
 
+# Explicit acknowledgements of partiality. A suspended `dif` has no
+# termination proof, so the recursion that calls it (differ_all) and the
+# predicate that calls differ_all (colouring) cannot be proven total.
+# Proof gap: calls dif/2, which waits for its arguments.
+differ_all : unsafe.
+# Proof gap: calls differ_all/2 outside its proven modes.
+colouring : unsafe.
+
 colouring Map <-
   blank [wa, nt, sa, q, nsw, v] Map,
   findall (pair A B) (border A B) Borders,

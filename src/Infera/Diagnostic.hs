@@ -62,19 +62,35 @@ checkSourceReport path src dependencies =
 reportLoaded :: Either (SourceSpan, String) [LocatedTopLevel] -> ([Diagnostic], [PredicateFact])
 reportLoaded result = case result of
   Left _ -> (diagnoseLoaded result, [])
-  Right items -> (diagnose items, predicateFacts items)
+  -- Intent: inference and the termination verdicts are the expensive part of
+  -- a check (about half its time on examples/breadboard.nprolog), and the
+  -- diagnostics and the per-predicate facts both need them. Computing each
+  -- list from its own 'inferProgram' ran the analysis twice for every
+  -- @check --json@, which pushed that example past the CLI test's 20 s
+  -- limit on slower runners; sharing one analysis halves the cost.
+  Right items -> let analysis = analyse items
+                  in (diagnoseWith analysis items, predicateFactsWith analysis items)
+
+-- | The inferred program and its termination verdicts, which 'diagnose' and
+-- 'predicateFacts' both build on.
+data Analysis = Analysis { analysedProgram :: Program, analysedVerdicts :: Map.Map PredKey Verdict }
+
+analyse :: [LocatedTopLevel] -> Analysis
+analyse items = Analysis inferred (verdicts inferred)
+  where inferred = inferProgram (buildProgram (map locatedItem items))
 
 -- | Facts for the predicates defined outside std, at their first clause.
 predicateFacts :: [LocatedTopLevel] -> [PredicateFact]
-predicateFacts items =
+predicateFacts items = predicateFactsWith (analyse items) items
+
+predicateFactsWith :: Analysis -> [LocatedTopLevel] -> [PredicateFact]
+predicateFactsWith (Analysis prog found) items =
   [ PredicateFact loc key (unsafeReason key verdict) verdict
   | (key, loc) <- Map.toList firstClauses,
     take 5 (spanFile loc) /= "<std/",
     Just verdict <- [Map.lookup key found]
   ]
   where
-    prog = inferProgram (buildProgram (map locatedItem items))
-    found = verdicts prog
     unsafeReason key verdict = case lookupPred key prog of
       Just p | predIsUnsafe prog p -> intercalate " and "
         (["effects" | Set.member key (effectfulPredicates prog)] ++ ["recursion not proven total" | Unproven _ <- [verdict]])
@@ -88,7 +104,10 @@ diagnoseLoaded result = case result of
   Right items -> diagnose items
 
 diagnose :: [LocatedTopLevel] -> [Diagnostic]
-diagnose items = concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpan i)) /= "<std/"] ++
+diagnose items = diagnoseWith (analyse items) items
+
+diagnoseWith :: Analysis -> [LocatedTopLevel] -> [Diagnostic]
+diagnoseWith (Analysis inferred found) items = concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpan i)) /= "<std/"] ++
   [Diagnostic (maybe (SourceSpan "<program>" 1 1 1 2) id (Map.lookup key firstClauseSpans)) Error "io-error" msg
   | (key,msg) <- effectViolations prog]
   ++ recursionDiagnostics
@@ -129,8 +148,6 @@ diagnose items = concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpa
                  [] -> SourceSpan "<program>" 1 1 1 2
          ]
     -- Inferred graph facts and modes support both recursion and performance diagnostics.
-    inferred = inferProgram prog
-    found = verdicts inferred
     sites = callSites builtinDet (groundDependencies inferred) siteProgram found
     queryKey = ("$termination-query", 0)
     siteProgram = foldl (flip addClause) inferred
