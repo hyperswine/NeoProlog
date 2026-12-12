@@ -13,6 +13,7 @@ import Data.IORef
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as Map
 import Data.List (intercalate, nub)
+import Data.Maybe (isJust)
 import Data.Unique (newUnique, hashUnique)
 import Foreign.C.Types
 import Foreign.Marshal.Array (withArrayLen, allocaArray, peekArray)
@@ -58,7 +59,11 @@ data Runner = Runner { program :: Program, resources :: IORef (IM.IntMap Resourc
   positions :: IORef (IM.IntMap Int),
   -- | No attributes and no dynamic predicates: pure goals can run on the
   -- Core engine ('pureSearch') and no attribute hooks are ever pending.
-  coreEligible :: Bool }
+  coreEligible :: Bool,
+  -- | Set once a committed pure answer (or if-then-else condition) rests on
+  -- an undefined goal of the well-founded model, so 'runProgram' can tell an
+  -- undefined @main@ from a true one.
+  sawUndefined :: IORef Bool }
 
 type State = R.SolverState
 
@@ -75,7 +80,15 @@ runProgram file args = do
         outcome <- execGoals r [] (R.initialState 1) [goal] `E.catch` \e -> case e of
           E.HeapOverflow -> fault goal [] (UserError "out of memory: the program exhausted the heap limit (three quarters of physical memory, or +RTS -M)")
           other -> E.throwIO other
-        pure (case outcome of Nothing -> 1; Just _ -> 0)) `E.catch` \(e::E.IOException) -> fault (Atom "main") [] (UserError (show (reason e)))
+        undefinedMain <- readIORef (sawUndefined r)
+        -- An undefined @main@ is neither true nor false, so it is not a
+        -- success. It exits 1 like a failed @main@ (the documented "main did
+        -- not succeed" status, which scripts already treat as failure) rather
+        -- than a new code, and says so on stderr, because a failed @main@ is
+        -- silent and the two would otherwise be indistinguishable.
+        when (isJust outcome && undefinedMain) $
+          H.hPutStrLn H.stderr "undefined: main is undefined in the well-founded model"
+        pure (case outcome of Just _ | not undefinedMain -> 0; _ -> 1)) `E.catch` \(e::E.IOException) -> fault (Atom "main") [] (UserError (show (reason e)))
       code <- case result of
         Right n -> pure n
         Left (Halt n) -> pure n
@@ -124,6 +137,7 @@ newRunner :: Program -> IO Runner
 newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) False),(1,Resource (Stream H.stdout) False),(2,Resource (Stream H.stderr) False)])
   <*> (hashUnique <$> newUnique) <*> newIORef 0 <*> newIORef 3 <*> newIORef IM.empty <*> newIORef IM.empty
   <*> pure (not (needsReference p []) && null (dynamicNames p))
+  <*> newIORef False
 
 -- | Solve pure goals from the runner's state. Programs without attributes or
 -- dynamic predicates run on the Core engine (and its JIT): the walked goals
@@ -217,7 +231,7 @@ requireBind g frames s a b = bind g frames s a b >>= maybe (fault g frames (User
 execGoals :: Runner -> [String] -> State -> [Term] -> IO (Maybe State)
 execGoals r frames state goals = do
   ready<-if coreEligible r then pure (Just (state,False))
-    else selectPure frames (Atom "$attribute_boundary") (R.solveGoals (R.mkEnv(program r)) R.maxResolutionDepth state [])
+    else selectPure r frames (Atom "$attribute_boundary") (R.solveGoals (R.mkEnv(program r)) R.maxResolutionDepth state [])
   case ready of
     Nothing->pure Nothing
     Just(_,True)->fault (Atom "$attribute_boundary") frames (UserError "attribute hook left an effect choice point")
@@ -229,7 +243,7 @@ execReady r frames s goals = do
   let (prefix,rest) = span (not . effectful r s) goals
   if not (null prefix) then do
     let answers = pureSearch r s prefix
-    selected <- selectPure frames (head prefix) answers
+    selected <- selectPure r frames (head prefix) answers
     case selected of
       Nothing -> pure Nothing
       Just (s',more) -> do
@@ -259,16 +273,20 @@ effectful r s term = let t=walkS s term in isEffect t || case t of
   Compound f xs | f `elem` [",",";","->","once","not","findall","bagof","setof","forall"] -> any (effectful r s) xs
   _ -> case functorOf t of Just (n,_) -> nameHasFlag (program r) n FlagIo; _ -> False
 
-selectPure :: [String] -> Term -> R.Search -> IO (Maybe (State,Bool))
-selectPure frames goal items = case items of
+selectPure :: Runner -> [String] -> Term -> R.Search -> IO (Maybe (State,Bool))
+selectPure r frames goal items = case items of
   [] -> pure Nothing
   R.Found s:rest -> do
     -- Force at most the next answer; errors are never hidden by commitment.
     more <- hasMore rest
+    -- Commitment keeps this answer and no other, so only its truth value
+    -- matters. A true answer later in the search cannot rescue an undefined
+    -- first one: more answers are a linearity fault anyway.
+    when (R.ssUndefined s) (writeIORef (sawUndefined r) True)
     pure (Just (s,more))
   R.BranchError err:_ -> fault goal frames err
   R.BranchExhausted:_ -> fault goal frames (UserError "search depth limit")
-  _:rest -> selectPure frames goal rest
+  _:rest -> selectPure r frames goal rest
   where
     hasMore [] = pure False
     hasMore (R.Found _:_) = pure True
@@ -281,7 +299,7 @@ execOne r frames s goal = case goal of
   Compound "," [a,b] -> execGoals r frames s [a,b]
   Compound ";" [Compound "->" [c,t],e] -> do
     when (effectful r s c) (fault c frames (UserError "effect in condition"))
-    found <- firstPure frames c (pureSearch r s [c])
+    found <- firstPure r frames c (pureSearch r s [c])
     maybe (execGoals r frames s [e]) (\s' -> execGoals r frames s' [t]) found
   Compound "->" [c,t] -> execOne r frames s (Compound ";" [Compound "->" [c,t],Atom "fail"])
   Compound ";" [a,b] -> do
@@ -319,13 +337,17 @@ execOne r frames s goal = case goal of
                 Nothing | n /= m -> fault goal (frame:frames) (UserError "io grammar failed after an effect")
                 Nothing -> tryClauses rest
 
-firstPure :: [String] -> Term -> R.Search -> IO (Maybe State)
-firstPure frames g xs = case xs of
+firstPure :: Runner -> [String] -> Term -> R.Search -> IO (Maybe State)
+firstPure r frames g xs = case xs of
   [] -> pure Nothing
-  R.Found s:_ -> pure (Just s)
+  R.Found s:_ -> do
+    -- An undefined condition takes the first branch and marks the result
+    -- (see the well-founded doc), so the mark has to be kept here too.
+    when (R.ssUndefined s) (writeIORef (sawUndefined r) True)
+    pure (Just s)
   R.BranchError e:_ -> fault g frames e
   R.BranchExhausted:_ -> fault g frames (UserError "search depth limit")
-  _:rest -> firstPure frames g rest
+  _:rest -> firstPure r frames g rest
 
 -- Every effect consumes precisely the current world and produces its successor.
 perform :: Runner -> [String] -> State -> String -> [Term] -> IO (Maybe State)
@@ -500,7 +522,7 @@ renderGrammar _ _ _ s (StrLit xs)=pure(xs,s)
 renderGrammar r g f s nt = do
   let v=R.ssFresh s; target=Var v
       goal=case nt of Atom n->Compound n [target,nil]; Compound n as->Compound n (as++[target,nil]); _->Compound "call" [nt,target,nil]
-  found<-firstPure f g (pureSearch r s {R.ssFresh=v+1} [goal])
+  found<-firstPure r f g (pureSearch r s {R.ssFresh=v+1} [goal])
   case found of
     Nothing->fault g f (UserError "text grammar failed")
     Just s'->case unfoldCons(walkS s' target) of
@@ -575,7 +597,7 @@ action r f s g name args = case (name,args) of
         -- and parse it with phrase on the Core, like an inline query.
         (key,Resource obj _)<-object r g f h
         text<-(streamHandle g f obj >>= H.hGetContents') `E.finally` (closeObject obj >> modifyIORef'(resources r)(IM.delete key))
-        found<-firstPure f g (pureSearch r s [Compound "phrase"[nt,StrLit text]])
+        found<-firstPure r f g (pureSearch r s [Compound "phrase"[nt,StrLit text]])
         maybe (E.throwIO InputFailure) pure found
       _->fault g f(UserError("unchecked input failure: "++show result++"; use open to handle environmental errors"))
   ("accept",[h,out]) -> do

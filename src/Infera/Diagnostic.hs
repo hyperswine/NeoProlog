@@ -7,7 +7,7 @@ module Infera.Diagnostic
 
 import Data.Char (ord)
 import qualified Data.IntMap.Strict as IM
-import Data.List (intercalate, nub, isInfixOf)
+import Data.List (intercalate, nub, isInfixOf, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust)
 import Infera.Error (showPredKey)
@@ -17,6 +17,7 @@ import Infera.Infer (builtinDet)
 import Infera.Module (loadLocatedFile, loadLocatedWithSources)
 import Infera.Infer (inferProgram, groundDependencies)
 import Infera.Program
+import Infera.Stratification (negativeCycles)
 import Infera.Purity (clauseViolations, describeViolation, effectfulPredicates)
 import Infera.Termination (Verdict (..), CallSite (..), callSites, renderVerdict, verdictStatus, verdicts)
 import qualified Data.Set as Set
@@ -91,8 +92,42 @@ diagnose items = concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpa
   [Diagnostic (maybe (SourceSpan "<program>" 1 1 1 2) id (Map.lookup key firstClauseSpans)) Error "io-error" msg
   | (key,msg) <- effectViolations prog]
   ++ recursionDiagnostics
+  ++ wellFoundedDiagnostics
   where
     prog = buildProgram (map locatedItem items)
+    -- Report what the well-founded routing decided, which nothing else told
+    -- the user. The analysis runs on the inferred program, the one the
+    -- loader builds for execution: tabling is on by default only for
+    -- recursive predicates, and recursion is known only after inference, so
+    -- analysing the raw 'prog' could disagree with the engine that runs.
+    -- One note per predicate of a negative cycle that contains a tabled
+    -- predicate (located at its first clause, as the other per-predicate
+    -- notes are), plus one note that the whole program is routed to the
+    -- reference engine. Every member is noted, not only the tabled ones:
+    -- an untabled member such as `b : notable.` in `a <- not b. b <- a.`
+    -- is still evaluated inside the well-founded table of the cycle.
+    cycles = negativeCycles inferred
+    cycleMembers = nub (concat cycles)
+    cycleText group = intercalate ", " (map showPredKey group)
+    wellFoundedDiagnostics =
+      [ Diagnostic (recursiveLocation key) Information "well-founded-semantics"
+          ( showPredKey key ++ " is evaluated under the well-founded semantics: it is in a recursive cycle through negation ("
+            ++ intercalate "; " [cycleText group | group <- cycles, key `elem` group]
+            ++ "), so its goals can be true, false or undefined" )
+      | key <- cycleMembers, visible (recursiveLocation key)
+      ]
+      ++ [ Diagnostic location Information "well-founded-reference-engine"
+             ( "This program negates through tabled recursion ("
+               ++ intercalate "; " (map cycleText cycles)
+               ++ "), so it runs on the reference engine, which is slower than the other engines" )
+         | not (null cycles),
+           -- At the first such predicate in source order, not in the
+           -- analysis's map order, so the note sits where a reader starts.
+           let location = case sortOn (\loc -> (spanFile loc, spanLine loc, spanColumn loc))
+                                [recursiveLocation key | key <- cycleMembers, visible (recursiveLocation key)] of
+                 loc : _ -> loc
+                 [] -> SourceSpan "<program>" 1 1 1 2
+         ]
     -- Inferred graph facts and modes support both recursion and performance diagnostics.
     inferred = inferProgram prog
     found = verdicts inferred

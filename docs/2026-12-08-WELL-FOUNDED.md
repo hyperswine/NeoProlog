@@ -138,11 +138,33 @@ one more position, so the number of rounds grows with its length.
   helpers, double negation and `forall`, and first-order rules over small
   graphs) were compared with a grounding oracle; all agree.
 
+## CLI reporting
+
+`infera check` (text, `--json` and `--json --stdin`) reports the routing
+decision as information, which leaves the exit status unchanged:
+
+* `well-founded-semantics`, once per predicate of a negative cycle that
+  contains a tabled predicate, at its first clause. The message names the
+  predicates of the cycle and says its goals can be true, false or
+  undefined.
+* `well-founded-reference-engine`, once per program, at the first such
+  predicate in source order: the program runs on the reference engine.
+
+The notes use the same analysis as the routing (`negativeCycles` on the
+inferred program), so stratified negation and untabled recursion through
+negation get none. Of the shipped examples only `win_game.nprolog` and
+`three_valued.nprolog` are noted.
+
+`infera run` does not count an undefined `main` as a success. When `main`
+finishes and a committed pure answer, if-then-else condition or parse on
+the way rested on an undefined goal, it exits 1, like a failed `main`, and
+writes `undefined: main is undefined in the well-founded model` to stderr.
+A failed `main` stays silent with exit 1, a fault keeps exit 2, and an
+explicit `halt` keeps its own status. An undefined goal on a branch that
+later fails does not mark `main`, because that branch is not the one that
+finished.
+
 ## Not done
 
 * The other engines do not evaluate the model; routing is static.
-* `infera check` does not report that a predicate is evaluated under the
-  well-founded semantics, or that its program will run on the reference
-  engine.
-* `infera run` treats an undefined `main` as a success.
 * No answer-set (stable model) search: an undefined goal stays undefined.
