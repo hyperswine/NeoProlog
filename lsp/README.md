@@ -63,6 +63,12 @@ language, use **Change Language Mode → Configure File Association for
 '.nprolog' → Infera**, or change its `files.associations` setting to
 `"*.nprolog": "infera"`.
 
+The Recursive Spiral is the extension's listing icon. The small spiral is
+available as a language icon for both `.nprolog` and `.infera` in
+[compatible file icon themes](https://code.visualstudio.com/api/extension-guides/file-icon-theme#_language-default-icons).
+An active theme can supply its own icon; installing Infera does not switch
+the theme or change existing file associations.
+
 ## Current compiler and modules
 
 The extension runs the executable selected by `infera.executable`. Updating the

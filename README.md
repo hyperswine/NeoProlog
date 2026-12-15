@@ -1,5 +1,12 @@
 # Infera v2
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/i4c-lockup-dark.svg">
+  <img src="assets/brand/i4c-lockup-light.svg" alt="Infera Recursive Spiral wordmark" width="245">
+</picture>
+
+[Brand assets](assets/brand/README.md)
+
 A Prolog-inspired logic programming language implemented in Haskell, with
 declared or inferred **sorts, modes and determinism**, **indexing** and
 **tabling** on by default, **cut / if-then-else**, a simple **CLP(Z)** solver,
