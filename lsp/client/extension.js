@@ -2,8 +2,11 @@
 'use strict'
 
 const path = require('path')
-const { workspace } = require('vscode')
+const vscode = require('vscode')
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node')
+const { createClauseHighlight } = require('./clauseHighlight')
+
+const { workspace } = vscode
 
 let client
 
@@ -13,7 +16,16 @@ function activate(context) {
     run: { module: serverModule, transport: TransportKind.ipc },
     debug: { module: serverModule, transport: TransportKind.ipc, options: { execArgv: ['--nolazy', '--inspect=6009'] } }
   }
+  const clauses = createClauseHighlight(vscode, async (uri, position) => {
+    const ranges = await client.sendRequest('infera/clauses', {
+      textDocument: { uri: client.code2ProtocolConverter.asUri(uri) },
+      position: client.code2ProtocolConverter.asPosition(position)
+    })
+    return ranges.map(range => client.protocol2CodeConverter.asRange(range))
+  })
+  context.subscriptions.push(clauses)
   const clientOptions = {
+    middleware: { provideDefinition: clauses.provideDefinition },
     documentSelector: [{ scheme: 'file', language: 'infera' }],
     synchronize: {
       configurationSection: 'infera',
@@ -25,6 +37,7 @@ function activate(context) {
   }
   client = new LanguageClient('infera', 'Infera Language Server', serverOptions, clientOptions)
   client.start()
+  return { markedClauses: clauses.marked }
 }
 
 function deactivate() {

@@ -730,3 +730,34 @@ test('compiler recursion warnings offer applicable marker edits through the prot
   assert.equal(checked.status, 0, checked.stderr)
   assert.ok(!JSON.parse(checked.stdout).diagnostics.some(d => d.code === 'partial-recursion'))
 })
+
+test('definition is the first clause of the called arity, and its clauses can be listed', async t => {
+  const { root, file, uri } = fixture(t)
+  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
+  fs.writeFileSync(lib, 'greet : unsafe.\ngreet a.\ngreet b.\n')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.nprolog\n')
+  const text = '<- import "lib#test".\n'
+    + 'p : nondet (int: =>).\nstore : dynamic.\n' // 1, 2
+    + 'p 1 2.\np 1.\np X <-\n  q X.\nq 2.\np 3.\n' // 3 to 8
+    + 'main <- p Y, p Y Z, store Y, lib:greet Y, unknown Y.\n' // 9
+  fs.writeFileSync(file, text)
+  const { notify, request } = await client(t, path.join(root, 'no-checker'))
+  notify('textDocument/didOpen', { textDocument: { uri, languageId: 'infera', version: 1, text } })
+  const line = text.split('\n')[9]
+  const definition = async needle => (await request('textDocument/definition', { textDocument: { uri },
+    position: { line: 9, character: line.indexOf(needle) } })).result
+  const clauses = async (of, position) => (await request('infera/clauses', { textDocument: { uri: of }, position }))
+    .result.map(r => [r.start.line, r.start.character, r.end.line, r.end.character])
+  const at = result => result.map(l => [l.uri, l.range.start.line, l.range.start.character])
+
+  assert.deepEqual(at(await definition('p Y,')), [[uri, 4, 0]])
+  assert.deepEqual(at(await definition('p Y Z')), [[uri, 3, 0]])
+  assert.deepEqual(at(await definition('store')), [[uri, 2, 0]])
+  assert.deepEqual(at(await definition('greet')), [[libUri, 1, 0]])
+  assert.equal(await definition('unknown'), null)
+
+  assert.deepEqual(await clauses(uri, { line: 4, character: 0 }), [[4, 0, 4, 4], [5, 0, 6, 6], [8, 0, 8, 4]])
+  // The imported file is not open on the server.
+  assert.deepEqual(await clauses(libUri, { line: 1, character: 0 }), [[1, 0, 1, 8], [2, 0, 2, 8]])
+  assert.deepEqual(await clauses(uri, { line: 2, character: 0 }), [])
+})

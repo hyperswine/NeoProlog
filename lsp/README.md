@@ -14,7 +14,9 @@ Language support for [Infera v2](https://github.com/hyperswine/NeoProlog)
   `#>`, `#<=`, `#>=`) describe integer constraints and propagation with examples;
   hover anywhere on the operator.
 - Go to definition / find references / document symbols, including
-  `mod:pred` calls resolved through `neoprolog.conf`.
+  `mod:pred` calls resolved through `neoprolog.conf`. Go to definition jumps to
+  the first clause of the called arity (or to the declaration when there are no
+  clauses) and marks that predicate's clauses until the cursor moves.
 - Completion: local predicates, module aliases (`mod:` completes the
   module's predicates), built-ins, and declaration keywords, sorts and modes
   inside `name : ...` declarations.

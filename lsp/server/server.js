@@ -585,18 +585,47 @@ connection.onDefinition(({ textDocument, position }) => {
     const extPath = resolveModuleFile(info.mod, a.imports, filePath)
     if (!extPath) return null
     const ext = getExternalAnalysis(extPath)
-    const defs = ext && ext.predicateDefs.get(info.pred)
-    if (!defs || !defs.length) return null
-    const extUri = pathToUri(extPath)
-    return defs.map(d => Location.create(extUri, locToRange(d)))
+    if (!ext) return null
+    const ref = (a.qualifiedRefs.get(info.mod) || []).find(r => r.pred === info.pred
+      && r.predLoc.line === position.line && r.predLoc.col <= position.character
+      && position.character <= r.predLoc.col + r.predLoc.length)
+    return definitionOf(ext, pathToUri(extPath), info.pred, ref?.arity)
   }
-  const defs = a.predicateDefs.get(info.word) || []
-  const decls = a.decls.get(info.word) || []
-  const locs = [...decls, ...defs].map(d => Location.create(textDocument.uri, locToRange(d)))
-  return locs.length ? locs : null
+  return definitionOf(a, textDocument.uri, info.word, arityAt(a, info.word, position.line, info.start))
 })
 
-// ─── References ────────────────────────────────────────────────────────────────
+// The arity of the clause head or call of `name` at a position, if known.
+function arityAt(a, name, line, col) {
+  return [...(a.predicateDefs.get(name) || []), ...(a.predicateRefs.get(name) || [])]
+    .find(r => r.line === line && r.col === col)?.arity
+}
+
+// The clauses of name/arity, or of every arity when none match.
+function clausesOf(a, name, arity) {
+  const defs = a.predicateDefs.get(name) || []
+  const exact = defs.filter(d => d.arity === arity)
+  return exact.length ? exact : defs
+}
+
+// The first clause, or the declaration of a predicate without clauses. One
+// location lets editors jump directly instead of offering a list.
+function definitionOf(a, uri, name, arity) {
+  const first = clausesOf(a, name, arity)[0] || (a.decls.get(name) || [])[0]
+  return first ? [Location.create(uri, locToRange(first))] : null
+}
+
+// The full ranges of the clauses whose head is at a position; the client marks
+// them after a jump. The file need not be open on the server yet.
+connection.onRequest('infera/clauses', ({ textDocument, position }) => {
+  const filePath = uriToPath(textDocument.uri)
+  const a = getAnalysis(textDocument.uri) || (filePath && getExternalAnalysis(filePath))
+  if (!a) return []
+  for (const [name, defs] of a.predicateDefs) {
+    const head = defs.find(d => d.line === position.line && d.col === position.character)
+    if (head) return clausesOf(a, name, head.arity).map(d => Range.create(d.line, d.col, d.end.line, d.end.col))
+  }
+  return []
+})
 
 connection.onReferences(({ textDocument, position, context }) => {
   const document = documents.get(textDocument.uri)

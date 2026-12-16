@@ -604,7 +604,8 @@ function analyzeDocument(text) {
     const headAtom = headToks[0]
     const baseArity = countArgs(headToks.slice(1))
     const arity = baseArity === null ? null : baseArity + (isDcg ? 2 : 0)
-    addToMap(ctx.predicateDefs, headAtom.text, { ...loc(headAtom), arity, dcg: isDcg, hasBody: neckIdx >= 0 })
+    addToMap(ctx.predicateDefs, headAtom.text, { ...loc(headAtom), arity, dcg: isDcg, hasBody: neckIdx >= 0,
+      end: { line: last.line, col: last.col + last.text.length } })
     ctx.headPositions.add(`${headAtom.line}:${headAtom.col}`)
 
     if (neckIdx >= 0) collectGoals(bodyToks, ctx, { dcg: isDcg })
