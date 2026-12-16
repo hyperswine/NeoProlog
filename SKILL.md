@@ -13,7 +13,7 @@ description: >-
 
 # Infera
 
-Infera (repo `NeoProlog`, release 2.6.0) is a logic language with declared or inferred sorts, modes and determinism, indexing
+Infera (repo `NeoProlog`, release 2.7.0) is a logic language with declared or inferred sorts, modes and determinism, indexing
 and tabling by default, CLP(Z), DCGs, effect grammars for IO, and hash-addressed modules.
 
 Full reference: [README.md](README.md), [docs/README.md](docs/README.md) (index; dated pages, later wins),
