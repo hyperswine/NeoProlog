@@ -13,6 +13,7 @@
 docs/
   README.md                 this index
   YYYY-MM-DD-NAME.md        design notes and reports, one page per topic
+  prototypes/               runnable sketches behind proposals, not libraries
   data/
     README.md               data conventions
     jsonl/                  structured sample records
@@ -105,3 +106,7 @@ engine design notes, before 2026-10-24.
 | 2026-11-17 | [CPU-VERIFICATION](2026-11-17-CPU-VERIFICATION.md) | executable finite verification of the 8-bit CPU: 20 claims, independent relational ALU contracts, countdown ranking, concrete counterexamples and mutation tests; exact scopes and trust limits |
 | 2026-12-08 | [WELL-FOUNDED](2026-12-08-WELL-FOUNDED.md) | implemented: negation through tabled recursion has the well-founded semantics (true, false, undefined); alternating fixpoint over a subgoal table in the reference engine; static routing of non-stratified programs; seven technique examples |
 | 2026-12-13 | [REGION-MEMORY-INTENT](2026-12-13-REGION-MEMORY-INTENT.md) | proposal: query-owned boxed values, lifetime rules and acceptance tests |
+| 2026-12-17 | [ATTRIBUTES-FAST](2026-12-17-ATTRIBUTES-FAST.md) | proposal: route attributed variables by reachability, wake them on binding, then support them in the Core; measured costs; CLP(Z) stays native |
+| 2026-12-17 | [CLPQ](2026-12-17-CLPQ.md) | proposal: `std/clpq`, exact linear equations and inequalities over the rationals with an equation prototype; why there is no CLP(R) |
+| 2026-12-17 | [CLPB](2026-12-17-CLPB.md) | proposal: `std/bdd`, decision diagrams as values, then `std/clpb` with `sat`, `taut` and counting; prototype sizes and times |
+| 2026-12-17 | [DELIMITED-CONTROL](2026-12-17-DELIMITED-CONTROL.md) | proposal: `reset` and `shift`, their rules with effects, tabling and cut; a library first, engine support only on evidence |

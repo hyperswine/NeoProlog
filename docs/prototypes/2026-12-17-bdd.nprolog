@@ -1,0 +1,30 @@
+# Prototype for docs/2026-12-17-CLPB.md: reduced ordered decision diagrams
+# with the node table threaded through as a value. Not a library.
+# 0 and 1 are the leaves; any other node is an id in the table.
+<- import "std/assoc".
+<- notable.
+# st Next Unique Memo ; nodes: 0 1 ids ; unique (n V L H) -> Id ; node map Id -> n V L H
+new (st 2 E E E) <- empty_assoc E.
+mk V L H S0 S Id <- (L = H -> Id = L, S = S0
+  ; S0 = (st N U M C), (get_assoc (n V L H) U I -> Id = I, S = S0
+    ; Id = N, N1 is N + 1, put_assoc (n V L H) U N U1, put_assoc N M (n V L H) M1, S = (st N1 U1 M1 C))).
+node S I V L H <- S = (st _ _ M _), get_assoc I M (n V L H).
+top S I V <- (I < 2 -> V = 1000000 ; node S I V _ _).
+cof S I V L H <- (I < 2 -> L = I, H = I ; node S I W L0 H0, (W = V -> L = L0, H = H0 ; L = I, H = I)).
+ite F G H S0 S R <- (F = 1 -> R = G, S = S0 ; F = 0 -> R = H, S = S0 ; G = H -> R = G, S = S0 ; G = 1, H = 0 -> R = F, S = S0
+  ; S0 = (st _ _ _ C), get_assoc (i F G H) C R0 -> R = R0, S = S0
+  ; top S0 F VF, top S0 G VG, top S0 H VH, V is min VF (min VG VH),
+    cof S0 F V F0 F1, cof S0 G V G0 G1, cof S0 H V H0 H1,
+    ite F0 G0 H0 S0 S1 R0, ite F1 G1 H1 S1 S2 R1, mk V R0 R1 S2 S3 R,
+    S3 = (st N U M C3), put_assoc (i F G H) C3 R C4, S = (st N U M C4)).
+xor A B S0 S R <- ite B 0 1 S0 S1 NB, ite A NB B S1 S R.
+parity N N A S S A.
+parity I N A S0 S R <- I < N, mk I 0 1 S0 S1 X, xor A X S1 S2 B, J is I + 1, parity J N B S2 S R.
+count N I S C <- cnt N 0 I S C.
+cnt N V 0 _ 0.
+cnt N V 1 _ C <- C is 2 ^ (N - V).
+cnt N V I S C <- I > 1, node S I W L H, V1 is W + 1, cnt N V1 L S CL, cnt N V1 H S CH, C is (CL + CH) * 2 ^ (W - V).
+go N Nodes C <- new S0, once (parity 0 N 0 S0 (st K U M X) R), Nodes = K, (N < 17 -> once (count N R (st K U M X) C) ; C = skipped).
+> go 4 K C?
+> go 16 K C?
+> go 128 K C?

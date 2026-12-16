@@ -1,0 +1,44 @@
+# Delimited continuations as a meta-interpreter over clause/2. The rest of
+# the computation is the interpreter's own goal list, so it is a term.
+<- notable.
+run : unsafe.
+step : unsafe.
+
+# run Goals Out: Out = done, or shifted Ball Rest.
+run [] done.
+run [G | Gs] Out <- step G Gs Out.
+
+step (shift Ball) Gs Out <- !, Out = shifted Ball Gs.
+step (reset G Ball K) Gs Out <- !, run [G] R,
+  (R = done -> K = none ; R = shifted Ball K), run Gs Out.
+step (resume K) Gs Out <- !, run K R,
+  (R = done -> run Gs Out ; R = shifted B K1, append K1 Gs K2, Out = shifted B K2).
+step (A, B) Gs Out <- !, run [A, B | Gs] Out.
+step G Gs Out <- user G, !, clause G Body, run [Body | Gs] Out.
+step G Gs Out <- call G, run Gs Out.
+
+# The predicates to interpret; everything else is called directly.
+user (gen _).
+user (collect _ _).
+user (more _ _ _).
+
+# A generator, and a handler that collects what it yields.
+gen [].
+gen [X | Xs] <- shift (yield X), gen Xs.
+collect G Ys <- reset G Ball K, more K Ball Ys.
+more none _ [].
+more [G | Gs] (yield Y) [Y | Ys] <- collect (resume [G | Gs]) Ys.
+
+# Interpreted above; defined so that the references resolve.
+shift _ <- fail.
+reset _ _ _ <- fail.
+resume _ <- fail.
+
+upto 0 [].
+upto N [N | T] <- N > 0, M is N - 1, upto M T.
+
+generate N Count <- upto N L, run [collect (gen L) Ys] _, length Ys Count.
+generate : unsafe.
+
+> run [collect (gen [a, b, c]) Ys] Out?
+> generate 1000 N?

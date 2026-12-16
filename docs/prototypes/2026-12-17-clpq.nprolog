@@ -1,0 +1,93 @@
+# Prototype for docs/2026-12-17-CLPQ.md: linear equations over exact
+# rationals, kept in solved form with one attribute per variable.
+# Equations only; no inequalities, no answer display. Not a library.
+#   lin (def L)   the variable equals the linear form L
+#   lin (par Ds)  the variable is free and the variables Ds depend on it
+# A linear form is l Constant [t Var Coefficient], with rationals r Num Den.
+<- notable.
+gcd A 0 A <- !.
+gcd A B G <- M is A % B, gcd B M G.
+norm N D R <- D != 0, A is abs N, B is abs D, gcd A B G, (D < 0 -> S = -1 ; S = 1), N1 is S * N / G, D1 is S * D / G, R = r N1 D1.
+add (r A B) (r C D) R <- N is A * D + C * B, E is B * D, norm N E R.
+mul (r A B) (r C D) R <- N is A * C, E is B * D, norm N E R.
+inv (r A B) R <- norm B A R.
+value (r N 1) V <- !, V = N.
+value (r N D) (rat N D).
+num X (r X 1) <- integer_ X.
+num (rat N D) (r N D).
+integer_ X <- is_int X.
+# linear form: l Const [t Var Coef]
+scale K (l C Ts) (l C1 Us) <- mul K C C1, scales K Ts Us.
+scales _ [] [].
+scales K [t V C | Ts] [t V D | Us] <- mul K C D, scales K Ts Us.
+plus_ (l A Ts) (l B Us) (l C Vs) <- add A B C, merge Ts Us Vs.
+merge [] Us Us.
+merge [t V C | Ts] Us Vs <- (take V Us D Rest -> add C D E, (E = r 0 1 -> Vs = Ws ; Vs = [t V E | Ws]), merge Ts Rest Ws ; Vs = [t V C | Ws], merge Ts Us Ws).
+take V [t W D | Us] E Rest <- (V == W -> E = D, Rest = Us ; Rest = [t W D | Rs], take V Us E Rs).
+lf X L <- var X, !, (get_attr X lin (def E) -> renorm E L ; L = l (r 0 1) [t X (r 1 1)]).
+lf X (l R []) <- num X R, !.
+lf (A + B) L <- !, lf A LA, lf B LB, plus_ LA LB L.
+lf (A - B) L <- !, lf A LA, lf B LB, scale (r -1 1) LB M, plus_ LA M L.
+lf (A * B) L <- !, lf A LA, lf B LB, (LA = l K [] -> scale K LB L ; LB = l K [] -> scale K LA L).
+lf (A / B) L <- !, lf A LA, lf B (l K []), inv K I, scale I LA L.
+renorm (l C Ts) L <- rn Ts (l C []) L.
+rn [] L L.
+rn [t X C | Ts] A L <- lf X E, scale C E F, plus_ A F B, rn Ts B L.
+lin (A = B) <- lf (A - B) L, zero L.
+zero (l C []) <- C = r 0 1.
+zero (l K [t V C | Ts]) <- inv C I, mul (r -1 1) I J, scale J (l K Ts) E,
+  (get_attr V lin (par Ds) -> true ; Ds = []), define V E, redo Ds.
+define V E <- E = l C Ts, (Ts = [] -> value C X, del_attr V lin, V = X ; put_attr V lin (def E), depend Ts V).
+depend [] _.
+depend [t P _ | Ts] V <- (get_attr P lin (par Ds) -> true ; Ds = []), (has V Ds -> true ; put_attr P lin (par [V | Ds])), depend Ts V.
+has V [W | Ws] <- (V == W -> true ; has V Ws).
+redo [] .
+redo [D | Ds] <- (var D, get_attr D lin (def E) -> renorm E F, define D F ; true), redo Ds.
+lin:attr_unify_hook (def E) X <- renorm E L, lf X M, scale (r -1 1) M N, plus_ L N Z, zero Z.
+lin:attr_unify_hook (par Ds) X <- (var X, not (get_attr X lin _) -> put_attr X lin (par Ds) ; true), redo Ds.
+gcd : unsafe.
+value : unsafe.
+lf : unsafe.
+norm : unsafe.
+mul : unsafe.
+add : unsafe.
+inv : unsafe.
+scale : unsafe.
+scales : unsafe.
+plus_ : unsafe.
+merge : unsafe.
+take : unsafe.
+renorm : unsafe.
+rn : unsafe.
+lin : unsafe.
+zero : unsafe.
+define : unsafe.
+depend : unsafe.
+redo : unsafe.
+has : unsafe.
+num : unsafe.
+integer_ : unsafe.
+lin:attr_unify_hook : unsafe.
+# P principal, T periods, I monthly rate, R repayment, B balance
+mortgage P 0 _ _ P.
+mortgage P T I R B <- T > 0, lin (P1 = P * (1 + I) - R), U is T - 1, mortgage P1 U I R B.
+mortgage : unsafe.
+# dense system: x_i + sum = i
+sys N Xs <- length Xs N, sumt Xs S, each Xs 1 S.
+sumt [X] X.
+sumt [X, Y | Xs] (X + S) <- sumt [Y | Xs] S.
+each [] _ _.
+each [X | Xs] I S <- lin (X + S = I), J is I + 1, each Xs J S.
+sys : unsafe.
+each : unsafe.
+sumt : unsafe.
+
+> lin (X = 2 * Y + 1 / 3), lin (X + Y = 10)?
+> lin (X = 2 * Y), Y = 3?
+> lin (X = 2 * Y), X = 5?
+> lin (X = Y), lin (X = Y + 1)?
+> lin (rat 5 2 * Y = X), Y = 2?
+> mortgage 1000 12 (1 / 100) R 0?
+> mortgage P 12 (1 / 100) 90 0?
+> lin (X = 2 * Y)?
+> sys 8 [X | _]?
