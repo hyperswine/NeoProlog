@@ -99,20 +99,55 @@ get an implementation; it keeps refusing such queries.
 engines with identical answers and order, under forced collection at every
 goal boundary, and programs without attributes do not get slower.
 
-## Not proposed: moving CLP(Z) onto hooks
+### Stage 5: one mechanism for CLP(Z) and attributes
 
-The original design says CLP(Z) residuals and wakeups "should eventually go
-through `attribute_goals` and the hook queue". I would drop that. The reason
-was to let library domains compose with CLP(Z), and they already meet at the
-useful point: when CLP(Z) binds a variable, its hooks run. Moving a native
-solver onto interpreted hooks would cost speed for no new behaviour.
+Decided 17 December 2026: CLP(Z) joins the attribute mechanism, as the
+original design intended. An earlier draft of this page argued against it.
 
-What is missing is smaller: a library cannot see a CLP(Z) domain. If a library
-needs one, add a read-only `domain V Lo Hi` then.
+The *protocol* is shared; the solver is not rewritten. Domains,
+propagators and labeling stay native, because an interpreted CLP(Z) would be
+far slower. CLP(Z) becomes the built-in module `clpz` behind the same
+interface as a library domain:
+
+| part | today | after |
+| --- | --- | --- |
+| waking | its own pending check, next to the hook scan | one queue, drained at the goal boundary; `clpz` is a native hook |
+| reading a domain | not possible from a program | `get_attr V clpz D` gives the domain, for example `1..5` |
+| writing a domain | `in`, `#=` and the rest | unchanged; `put_attr` and `del_attr` on `clpz` are refused, since they could contradict the propagators |
+| showing residuals | its own printer | `clpz:attribute_goals`, native, with the same text as now |
+| learning that a domain narrowed | not possible | a module may define `domain_hook Value V`, queued when `clpz` narrows `V` |
+
+`domain_hook` is what makes the merge useful. Today CLP(Z) and a library meet
+only when a variable is bound. With it, CLP(Q) can take integer bounds as they
+tighten, and CLP(B) can see that a variable is down to `0..1`.
+
+Rules:
+
+1. **Native first.** At a goal boundary CLP(Z) propagates to its fixpoint, then
+   library hooks run in the present order. A hook never sees a domain that is
+   only half propagated.
+2. **Coalesced.** Narrowing the same variable several times before the boundary
+   queues one `domain_hook`, which reads the current domain.
+3. **Copying is unchanged.** `copy_term` copies library attributes but not
+   CLP(Z) domains. One mechanism makes that difference look odd, but copying a
+   domain without its constraints would lose information silently. Changing it
+   needs its own page.
+4. **Programs with CLP(Z) alone stay on the fast engine.** `clpz` does not count
+   as an attribute module for stage 1's routing.
+
+This comes after stage 4: before that, a shared queue would mean moving CLP(Z)
+programs to the slow engine.
+
+*Accept when* every CLP(Z) test and example gives the same answers, order and
+residual text; the CLP(Z) benchmarks are not slower beyond noise, with native
+bailouts unchanged for programs without library attributes; and a small
+library domain that uses `domain_hook` agrees with enumeration on random
+problems mixing the two.
 
 ## Order
 
 Stages 1 and 2 are small, and each is useful alone. Do them first, then the
 first stage of CLP(Q), and let its measurements decide how urgent stage 4 is.
+Stage 5 follows stage 4.
 
 [gp]: 2026-11-15-GENERAL-PURPOSE.md#step-5-attributed-variables-engine

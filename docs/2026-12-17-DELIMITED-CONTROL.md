@@ -57,8 +57,8 @@ already a term. The [prototype][proto] does this in about 20 lines over
    effect are refused, in the same place as effects under `findall`.
 2. **A continuation may be resumed many times.** It is a value: each `resume`
    gets a fresh copy of the variables local to it, as `copy_term` would, while
-   variables shared with the outside stay shared. *This is the main semantic
-   decision.* SWI-Prolog shares instead, so a second `resume` sees the first
+   variables shared with the outside stay shared. (Decided 17 December
+   2026.) SWI-Prolog shares instead, so a second `resume` sees the first
    one's bindings. That is cheaper but makes a continuation work only once.
 3. **`shift` stops at a search boundary.** Inside `findall`, `not`, `forall`,
    `minimize`, an if-then-else condition or a tabled call, with the `reset`
