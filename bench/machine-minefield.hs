@@ -170,7 +170,7 @@ main :: IO ()
 main = do
   arguments <- getArgs
   Options engine phase size bombs budget measured <- either (fail . (++ "\n" ++ usage)) pure (parseOptions arguments)
-  source <- readFile "examples/minesweeper.nprolog"
+  source <- readFile "examples/minesweeper.infera"
   items <- either fail pure (parseFile source)
   program <- either fail pure (buildChecked [item | item <- items, case item of TLQuery _ -> False; _ -> True])
   let argumentsText = unwords [show size, show size, show bombs, "[window 2 2 2]", "Grid"]
@@ -187,7 +187,7 @@ main = do
         "src/Infera/Engine.hs", "src/Infera/Engine/Contracts.hs", "src/Infera/Arith.hs",
         "src/Infera/CLP.hs", "src/Infera/Unify.hs", "src/Infera/Program.hs",
         "src/Infera/Infer.hs", "src/Infera/Syntax.hs", "src/Infera/Machine/Trace/Types.hs",
-        "examples/minesweeper.nprolog", "bench/machine-minefield.hs"]
+        "examples/minesweeper.infera", "bench/machine-minefield.hs"]
   sources <- mapM (\path -> readFile path >>= \contents -> pure (path ++ "\n" ++ contents)) paths
   let fingerprint = show (fingerprintString (concat sources))
       metadata =

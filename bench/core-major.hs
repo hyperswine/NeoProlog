@@ -109,7 +109,7 @@ fixture name = case name of
   "core-fib" -> core "once (fib 25 Result)?" (Exact (IntLit 75025))
   "core-queens" -> core "once (queens 8 Result)?" QueensEight
   "minefield-16" -> do
-    source <- readFile "examples/minesweeper.nprolog"
+    source <- readFile "examples/minesweeper.infera"
     pure (Fixture source "once (minefield 16 16 50 [window 2 2 2] Result)?" Grid16)
   "breadboard-wide" -> bread
     ("Cs = [c p0 r \"1k\" n0 n1 1 1, c p1 r \"1k\" n2 n3 2 2, " ++
@@ -121,13 +121,13 @@ fixture name = case name of
   _ -> fail "Unhandled case"
   where
     example file query answer = do
-      source <- readFile ("examples/" ++ file ++ ".nprolog")
+      source <- readFile ("examples/" ++ file ++ ".infera")
       pure (Fixture source query (Exact (IntLit answer)))
     core query model = do
-      source <- readFile "bench/bench.nprolog"
+      source <- readFile "bench/bench.infera"
       pure (Fixture source query model)
     bread query lo hi jumpers = do
-      source <- readFile "examples/breadboard.nprolog"
+      source <- readFile "examples/breadboard.infera"
       pure (Fixture source query (Breadboard lo hi jumpers))
     ring size = pure (Fixture (unlines
       (["<- notable.", "reach : table."] ++

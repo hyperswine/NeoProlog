@@ -43,7 +43,7 @@ LIMIT = 10.0
 def run(query, jit):
     env = dict(os.environ, INFERA_JIT=jit)
     with tempfile.TemporaryDirectory(prefix="infera-unify-scaling-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> " + query + "\n")
         start = time.perf_counter()
         result = subprocess.run([binary, str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,

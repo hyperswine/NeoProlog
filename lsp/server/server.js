@@ -1,4 +1,4 @@
-// server.js — Language Server for Infera v2 (.nprolog / .infera)
+// server.js — Language Server for Infera v2 (.infera; .nprolog is the 2.x extension)
 //
 // Features: semantic tokens, hover, go-to-definition, references, document
 // symbols, completion, compiler-owned live diagnostics, and module-aware
@@ -145,7 +145,7 @@ function invalidateCheck(uri, clear = true) {
 
 function checkerPath(uri) {
   return uriToPath(uri) || (uri.startsWith('untitled:')
-    ? path.join(workspaceFolderPaths[0] || process.cwd(), `.infera-${encodeURIComponent(uri)}.nprolog`) : null)
+    ? path.join(workspaceFolderPaths[0] || process.cwd(), `.infera-${encodeURIComponent(uri)}.infera`) : null)
 }
 
 function snapshotInputs(document) {

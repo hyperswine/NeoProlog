@@ -162,19 +162,19 @@ prop_finite_tables = unit $ do
 
 prop_diagnostics :: Property
 prop_diagnostics = unit $ do
-  items <- evalEither (parseLocatedFile "recursion.nprolog" "loop : notable. loop X <- loop X. wrapper X <- loop X.")
+  items <- evalEither (parseLocatedFile "recursion.infera" "loop : notable. loop X <- loop X. wrapper X <- loop X.")
   let warnings = filter ((== "partial-recursion") . diagnosticCode) (diagnose items)
   length warnings === 2
   assert (all ((== Warning) . diagnosticSeverity) warnings)
-  marked <- evalEither (parseLocatedFile "recursion.nprolog" "loop : unsafe notable. loop X <- loop X.")
+  marked <- evalEither (parseLocatedFile "recursion.infera" "loop : unsafe notable. loop X <- loop X.")
   assert (null (filter ((== "partial-recursion") . diagnosticCode) (diagnose marked)))
-  redundant <- evalEither (parseLocatedFile "recursion.nprolog" "p : unsafe. p a.")
+  redundant <- evalEither (parseLocatedFile "recursion.infera" "p : unsafe. p a.")
   assert (any ((== "unnecessary-unsafe") . diagnosticCode) (diagnose redundant))
-  modes <- evalEither (parseLocatedFile "recursion.nprolog"
+  modes <- evalEither (parseLocatedFile "recursion.infera"
     "app [] Y Y. app [X | Xs] Y [X | Zs] <- app Xs Y Zs. free <- app X Y Z. bound R <- app [a,b] [] R.")
   let hints=filter ((== "nonterminating-mode") . diagnosticCode) (diagnose modes)
   length hints === 1
-  floats <- evalEither (parseLocatedFile "recursion.nprolog"
+  floats <- evalEither (parseLocatedFile "recursion.infera"
     "down 0. down N <- N > 0, M is N - 1, down M. > down 1000000000000000000000000000000.0?")
   let floatHints=filter ((== "nonterminating-mode") . diagnosticCode) (diagnose floats)
   length floatHints === 1

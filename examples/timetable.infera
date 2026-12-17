@@ -19,7 +19,7 @@
 # again as ordinary queries (`violation`), and questions such as "which rooms
 # are free on Tuesday at 10:00?" are queries over it.
 #
-# Run from the repository root:  infera examples/timetable.nprolog
+# Run from the repository root:  infera examples/timetable.infera
 
 # Every predicate here either walks the data or searches; none benefits from
 # memoising its calls.

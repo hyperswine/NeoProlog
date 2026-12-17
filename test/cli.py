@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert not version.stderr and not (root / ".infera_history").exists(), version
 
     def check(source, expected_code=None, success=False):
-        target = root / "main.nprolog"
+        target = root / "main.infera"
         target.write_text(source)
         result = subprocess.run([binary, "check", "--json", str(target)], cwd=root,
                                 capture_output=True, text=True, timeout=20)
@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert suggestion["severity"] == "information", rows
     assert suggestion["range"] == {"start": {"line": 0, "character": 10},
                                    "end": {"line": 0, "character": 14}}, rows
-    target = root / "main.nprolog"
+    target = root / "main.infera"
     text_check = subprocess.run([binary, "check", str(target)], cwd=root,
                                 capture_output=True, text=True, timeout=20)
     assert text_check.returncode == 0 and "information [perf-non-tail-recursion]" in text_check.stderr
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
         check(f"bad <- {goal}.\n", "undefined-predicate")
     rows = check("p 1.\n> p [1, ?\n", "load-error")
     assert rows[0]["range"]["start"]["line"] == 1, rows
-    imported = root / "lib.nprolog"
+    imported = root / "lib.infera"
     imported.write_text("greet <- missing.\n")
     (root / "neoprolog.conf").write_text(f"lib#test {imported}\n")
     rows = check('<- import "lib#test".\n> lib:greet?\n', "undefined-predicate")
@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     check('<- import "lib#test".\n> lib:greet?\n', success=True)
     # Reflection includes imported user code under its qualified name.
     imported.write_text("item a.\nitem b.\n")
-    target = root / "reflect.nprolog"
+    target = root / "reflect.infera"
     target.write_text('<- import "lib#test".\n> findall X (clause (lib:item X) true) Result?\n')
     reflected = subprocess.run([binary, str(target)], input=":sig functor\n:quit\n",
                                cwd=root, capture_output=True, text=True, timeout=20)
@@ -101,8 +101,22 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert result.returncode != 0 and "Usage:" in result.stderr, result
     print("CLI diagnostics acceptance passed")
 
+    # 3.x still reads the 2.x extension, and says so once for each file. A
+    # running program's stdout is unchanged.
+    old_lib = root / "old_lib.nprolog"
+    old_lib.write_text("greet a.\n")
+    (root / "neoprolog.conf").write_text((root / "neoprolog.conf").read_text() + f"old_lib#test {old_lib}\n")
+    rows = check('<- import "old_lib#test".\nmain : io.\nmain _ -> say "hi".\n', success=True)
+    assert [(row["code"], row["severity"], row["file"]) for row in rows] == [
+        ("old-extension", "warning", str(old_lib))], rows
+    old_main = root / "old_main.nprolog"
+    old_main.write_text('main : io.\nmain _ -> say "hi".\n')
+    result = subprocess.run([binary, "run", str(old_main)], cwd=root, capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout == "hi" and "rename the file to .infera" in result.stderr, result
+    print("Old extension acceptance passed")
+
     # Live checking uses the same compiler path and never writes source files.
-    target = root / "unsaved.nprolog"
+    target = root / "unsaved.infera"
     target.write_text("disk_only.\n")
     source = 'p "😀".\tbad <- missing.\n'
     target_on_disk = target.read_text()
@@ -119,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
                             cwd=root, capture_output=True, text=True)
     assert result.returncode == 0 and json.loads(result.stdout)["diagnostics"] == [], result
     assert target.read_text() == before
-    new_file = root / "not-yet-saved.nprolog"
+    new_file = root / "not-yet-saved.infera"
     result = subprocess.run([binary, "check", "--json", "--stdin", str(new_file)], input="new.\n",
                             cwd=root, capture_output=True, text=True)
     assert result.returncode == 0 and not new_file.exists(), result
@@ -203,12 +217,12 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
 
     examples = Path(__file__).resolve().parent.parent / "examples"
     (root / "neoprolog.conf").write_text(
-        f"facts#f12568529f605753c20ea9210f40d00b8318ebc4 {examples / 'facts.nprolog'}\n")
-    for example in sorted(examples.glob("*.nprolog")):
+        f"facts#f12568529f605753c20ea9210f40d00b8318ebc4 {examples / 'facts.infera'}\n")
+    for example in sorted(examples.glob("*.infera")):
         result = subprocess.run([binary, "check", "--json", str(example)], cwd=root,
                                 capture_output=True, text=True, timeout=20)
         errors = [d for d in json.loads(result.stdout)["diagnostics"] if d["severity"] == "error"]
-        if example.name == "v2_decls.nprolog":
+        if example.name == "v2_decls.infera":
             # This example intentionally demonstrates two invalid sort calls.
             assert len(errors) == 2 and all(d["code"] == "call-sort-mismatch" for d in errors), errors
             assert result.returncode == 1
@@ -219,46 +233,46 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     # The classic example programs print the answers their comments describe.
     # Timetable checks avoid the exact slots, which depend on labeling order.
     classics = {
-        "queens.nprolog": ["Qs = [2, 4, 6, 1, 3, 5]", "N = 92, F = 12",
+        "queens.infera": ["Qs = [2, 4, 6, 1, 3, 5]", "N = 92, F = 12",
                            "   9        352           46"],
-        "blocks.nprolog": ["Moves = [move c a table, move b table c, move a table b]",
+        "blocks.infera": ["Moves = [move c a table, move b table c, move a table b]",
                            "trade: 5 moves", "N = 13\n", "N = 73\n", "N = 501\n"],
-        "timetable.nprolog": ["N = 6, Rooms = [0]", "smith    6 lessons  [maths, physics]",
+        "timetable.infera": ["N = 6, Rooms = [0]", "smith    6 lessons  [maths, physics]",
                               "> checked\ntrue."],
-        "stable_matching.nprolog": [
+        "stable_matching.infera": [
             "leads propose, 18 offers: ada-nia ben-lea cal-ola dan-jo eli-ivy finn-mia gus-pam hal-kim",
             "follows propose, 15 offers: ada-jo ben-lea cal-ivy dan-pam eli-mia finn-nia gus-ola hal-kim",
             "], N = 7\n", "no elective: [eli]", "> fair_admission\ntrue.",
             "S = cara\nS = eli\nS = gus\n"],
-        "win_game.nprolog": [
+        "win_game.infera": [
             "> win X\nX = c\nX = a (undefined)\nX = b (undefined)\n",
             "> lost X\nX = a (undefined)\nX = b (undefined)\nX = d\n",
             "X = bob\nX = barber (undefined)\n", "> isolated X\nX = 4\n"],
-        "three_valued.nprolog": [
+        "three_valued.infera": [
             "> rain\nundefined.\n", "> open\ntrue.\n", "> shut\nfalse.\n",
             "> go_out\nundefined.\ntrue.\n", "> not liar, open\nundefined.\n",
             "> liar, shut\nfalse.\n", "L = [wet] (undefined)"],
-        "coroutines.nprolog": [
+        "coroutines.infera": [
             "X = 21, Y = 42", "> dif A B, A = 1, B = 1\nfalse.\n",
             "A = 1, when (different (f 1 B) (f 1 2)) true",
             "Map = [pair wa red, pair nt green, pair sa blue, pair q red, pair nsw green, pair v red]",
             "N = 6\n"],
-        "theorem_prover.nprolog": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
-        "probabilistic.nprolog": ["P = 0.836", "P = 0.418"],
-        "program_induction.nprolog": [
+        "theorem_prover.infera": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
+        "probabilistic.infera": ["P = 0.836", "P = 0.418"],
+        "program_induction.infera": [
             "Program = [clause chain [target, parent, parent]]",
             "Program = [clause chain [target, parent, target], clause ident [target, parent]]"],
-        "backwards_interpreter.nprolog": [
+        "backwards_interpreter.infera": [
             "V = pr (num 3) (num 3)",
             "Programs = [pair (num 1) (num 1), app (lam _0 (var _0)) (pair (num 1) (num 1))]",
             "F = lam _0 (pair (var _0) (var _0))"],
-        "partial_evaluation.nprolog": [
+        "partial_evaluation.infera": [
             "Zs = [1, 2, 3 | Ys], Residue = true",
             "Residue = (_0 is X * 1 , _1 is X * _0) , P is X * _1"],
-        "logical_form.nprolog": [
+        "logical_form.infera": [
             "LF = all _0 (imp (man _0) (ex _1 (and (woman _1) (loves _0 _1))))",
             "LF = loves john mary", "\"woman\"]\ntrue.", "\"sleeps\"]\nfalse."],
-        "database_access.nprolog": [
+        "database_access.infera": [
             "none: 148 reachable states", "careless: 365 reachable states",
             "readers_first: 397 reachable states", "turnstile: 787 reachable states",
             "an update is lost:", "deadlock:", "readers can keep writer 1 out forever:",
@@ -277,9 +291,9 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     project = root / "portable-project"
     (project / "examples").mkdir(parents=True)
     (project / "infera.conf").write_text((examples.parent / "infera.conf").read_text())
-    for name in ["facts.nprolog", "facts2.nprolog"]:
+    for name in ["facts.infera", "facts2.infera"]:
         (project / "examples" / name).write_text((examples / name).read_text())
-    portable = project / "examples" / "facts2.nprolog"
+    portable = project / "examples" / "facts2.infera"
     result = subprocess.run([binary, "check", "--json", str(portable)], cwd=project,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and not [d for d in json.loads(result.stdout)["diagnostics"]
@@ -289,19 +303,19 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert result.returncode == 0 and "R = 24" in result.stdout, result
 
     # Import IDs remain exact keys; a filename match does not rescue a stale ID.
-    stale = project / "stale.nprolog"
+    stale = project / "stale.infera"
     stale.write_text('<- import "facts#not-registered".\n')
     result = subprocess.run([binary, "check", "--json", str(stale)], cwd=project,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 1 and any(d["code"] == "load-error" for d in json.loads(result.stdout)["diagnostics"]), result
 
     # Registration writes its own path-derived key, which can be imported directly.
-    result = subprocess.run([binary, "reg", str(project / "examples" / "facts.nprolog")], cwd=project,
+    result = subprocess.run([binary, "reg", str(project / "examples" / "facts.infera")], cwd=project,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result
     key = (project / "neoprolog.conf").read_text().split()[0]
     assert key.startswith("facts#")
-    fresh = project / "fresh.nprolog"
+    fresh = project / "fresh.infera"
     fresh.write_text(f'<- import "{key}".\n> facts:factorial 5 Result?\n')
     result = subprocess.run([binary, str(fresh)], cwd=project, input="",
                             capture_output=True, text=True, timeout=20)
@@ -329,8 +343,8 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
 
     # check: one note per tabled predicate of a negative cycle, located at its
     # first clause, and one note that the program runs on the reference engine.
-    game = (examples / "win_game.nprolog").read_text()
-    result, game_rows = wf_check("win_game.nprolog", game)
+    game = (examples / "win_game.infera").read_text()
+    result, game_rows = wf_check("win_game.infera", game)
     assert result.returncode == 0, result
     assert [(d["code"], d["severity"], d["range"]["start"]["line"]) for d in game_rows] == [
         ("well-founded-semantics", "information", 34),
@@ -340,14 +354,14 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert "(win/1)" in game_rows[1]["message"] and "true, false or undefined" in game_rows[1]["message"], game_rows
     assert "reference engine" in game_rows[2]["message"] and "shaves/2; win/1" in game_rows[2]["message"], game_rows
     # Mutual negation names both predicates of the cycle.
-    _, three_rows = wf_check("three_valued.nprolog", (examples / "three_valued.nprolog").read_text())
+    _, three_rows = wf_check("three_valued.infera", (examples / "three_valued.infera").read_text())
     mutual = [d["message"] for d in three_rows if d["message"].startswith("dry/0")]
     assert len(mutual) == 1 and "(dry/0, rain/0)" in mutual[0], three_rows
     # The unsaved-buffer path reports the same notes.
-    _, buffer_rows = wf_check("win_game.nprolog", game, stdin=True)
+    _, buffer_rows = wf_check("win_game.infera", game, stdin=True)
     assert [(d["code"], d["message"], d["range"]) for d in buffer_rows] == [(d["code"], d["message"], d["range"]) for d in game_rows], (buffer_rows, game_rows)
     # Text output carries the notes on stderr and still says ok.
-    text_result = subprocess.run([binary, "check", str(root / "win_game.nprolog")], cwd=root,
+    text_result = subprocess.run([binary, "check", str(root / "win_game.infera")], cwd=root,
                                  capture_output=True, text=True, timeout=20)
     assert text_result.returncode == 0 and ": ok" in text_result.stdout, text_result
     assert "information [well-founded-semantics]" in text_result.stderr, text_result
@@ -355,32 +369,32 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     # Stratified negation, and negation through untabled recursion, are
     # two-valued and not routed, so they get no note.
     for name, source in [
-        ("stratified.nprolog", "p a.\nq X <- p X, not (r X).\nr b.\n> q X?\n"),
-        ("untabled.nprolog", "<- notable.\ns <- not s.\n> s?\n"),
-        ("plain.nprolog", "p 1.\n> p X?\n"),
+        ("stratified.infera", "p a.\nq X <- p X, not (r X).\nr b.\n> q X?\n"),
+        ("untabled.infera", "<- notable.\ns <- not s.\n> s?\n"),
+        ("plain.infera", "p 1.\n> p X?\n"),
     ]:
         result, game_rows = wf_check(name, source)
         assert result.returncode == 0 and game_rows == [], (name, game_rows)
     # Only the shipped examples that negate through tabled recursion are noted.
-    noted = sorted(example.name for example in examples.glob("*.nprolog")
+    noted = sorted(example.name for example in examples.glob("*.infera")
                    if wf_check(example.name, example.read_text())[1])
-    assert noted == ["three_valued.nprolog", "win_game.nprolog"], noted
+    assert noted == ["three_valued.infera", "win_game.infera"], noted
     print("Well-founded check diagnostics acceptance passed")
 
     # run: an undefined main is not a success. It exits 1 like a failed main,
     # but says so on stderr; a true main exits 0 and a failed one is silent.
-    result = wf_run("wf_true.nprolog", 'main : io.\nmain _ -> {true}, say "yes".\n')
+    result = wf_run("wf_true.infera", 'main : io.\nmain _ -> {true}, say "yes".\n')
     assert result.returncode == 0 and result.stdout == "yes" and result.stderr == "", result
-    result = wf_run("wf_fail.nprolog", 'main : io.\nmain _ -> {fail}, say "no".\n')
+    result = wf_run("wf_fail.infera", 'main : io.\nmain _ -> {fail}, say "no".\n')
     assert result.returncode == 1 and result.stdout == "" and result.stderr == "", result
     for name, body, output in [
-        ("wf_undef.nprolog", '{r}, say "r".', "r"),
-        ("wf_not.nprolog", '{not r}, say "nr".', "nr"),
-        ("wf_later.nprolog", 'say "before", {r}, say "after".', "beforeafter"),
-        ("wf_ite.nprolog", '({r} -> say "then" ; say "else").', "then"),
-        ("wf_conj.nprolog", '{r, true}, say "c".', "c"),
-        ("wf_rule.nprolog", '{u}, say "u".', "u"),
-        ("wf_game.nprolog", '{win a}, say "a".', "a"),
+        ("wf_undef.infera", '{r}, say "r".', "r"),
+        ("wf_not.infera", '{not r}, say "nr".', "nr"),
+        ("wf_later.infera", 'say "before", {r}, say "after".', "beforeafter"),
+        ("wf_ite.infera", '({r} -> say "then" ; say "else").', "then"),
+        ("wf_conj.infera", '{r, true}, say "c".', "c"),
+        ("wf_rule.infera", '{u}, say "u".', "u"),
+        ("wf_game.infera", '{win a}, say "a".', "a"),
     ]:
         source = ("r <- not r.\nu <- r.\nmove a b.\nmove b a.\nwin X <- move X Y, not (win Y).\n"
                   "main : io.\nmain _ -> " + body + "\n")
@@ -389,35 +403,35 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
         assert result.stderr.strip() == undefined_note, (name, result)
     # A parse that rests on an undefined goal is undefined too.
     (root / "wf_in.txt").write_text("ok")
-    result = wf_run("wf_phrase.nprolog",
+    result = wf_run("wf_phrase.infera",
                     'r <- not r.\nline -> "ok", {r}.\nmain : io.\nmain _ -> phrase_from_file (line) "wf_in.txt", say "parsed".\n')
     assert result.returncode == 1 and result.stdout == "parsed" and result.stderr.strip() == undefined_note, result
     # Decided goals in the same program keep their status: a won position is
     # true, a lost one is false.
-    result = wf_run("wf_won.nprolog",
+    result = wf_run("wf_won.infera",
                     'move a b.\nmove b a.\nmove b c.\nmove c d.\nwin X <- move X Y, not (win Y).\n'
                     'main : io.\nmain _ -> {win c}, say "c".\n')
     assert result.returncode == 0 and result.stdout == "c" and result.stderr == "", result
-    result = wf_run("wf_lost.nprolog",
+    result = wf_run("wf_lost.infera",
                     'move a b.\nmove b a.\nmove b c.\nmove c d.\nwin X <- move X Y, not (win Y).\n'
                     'main : io.\nmain _ -> {not (win d)}, say "d".\n')
     assert result.returncode == 0 and result.stdout == "d" and result.stderr == "", result
     # An undefined goal followed by failure makes main fail, not undefined.
-    result = wf_run("wf_undef_fail.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, {fail}.\n')
+    result = wf_run("wf_undef_fail.infera", 'r <- not r.\nmain : io.\nmain _ -> {r}, {fail}.\n')
     assert result.returncode == 1 and result.stderr == "", result
     # An explicit halt keeps its own status.
-    result = wf_run("wf_halt.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 0.\n')
+    result = wf_run("wf_halt.infera", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 0.\n')
     assert result.returncode == 0 and result.stderr == "", result
-    result = wf_run("wf_halt3.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 3.\n')
+    result = wf_run("wf_halt3.infera", 'r <- not r.\nmain : io.\nmain _ -> {r}, halt 3.\n')
     assert result.returncode == 3 and result.stderr == "", result
     # Dynamic predicates send pure goals to the reference engine as well.
-    result = wf_run("wf_dynamic.nprolog",
+    result = wf_run("wf_dynamic.infera",
                     'c : dynamic.\nr <- not r.\nmain : io.\nmain _ -> {assert (c 1)}, {r}, say "dyn".\n')
     assert result.returncode == 1 and result.stdout == "dyn" and result.stderr.strip() == undefined_note, result
-    result = wf_run("wf_dynamic_true.nprolog",
+    result = wf_run("wf_dynamic_true.infera",
                     'c : dynamic.\nmain : io.\nmain _ -> {assert (c 1)}, {c 1}, say "dyn".\n')
     assert result.returncode == 0 and result.stdout == "dyn" and result.stderr == "", result
     # A fault keeps exit 2.
-    result = wf_run("wf_fault.nprolog", 'r <- not r.\nmain : io.\nmain _ -> {r}, {X is 1 / 0}.\n')
+    result = wf_run("wf_fault.infera", 'r <- not r.\nmain : io.\nmain _ -> {r}, {X is 1 / 0}.\n')
     assert result.returncode == 2 and "Fault" in result.stderr, result
     print("Well-founded run exit status acceptance passed")

@@ -67,17 +67,17 @@ three to five; SWI-Prolog 10 on the same programs without cuts:
 | queens 9, all solutions | 0.42 | 0.40 | - | - | - |
 
 nrev, loop, fib and queens 8 are unchanged within noise. Correctness: full
-suite, `core-engine parity` over `test/core/*.nprolog` (two new corpora
+suite, `core-engine parity` over `test/core/*.infera` (two new corpora
 entries for the guarded sieve and residue classes), and every CI script.
 
 ## Cross-theme example programs - 2026-10-31
 
 Five standalone programs extend the corpus beyond the original engine
-microbenchmarks: [Sudoku](../examples/sudoku4.nprolog),
-[river crossing](../examples/river_crossing.nprolog),
-[job-shop scheduling](../examples/job_shop.nprolog),
-[courier routes](../examples/route_planning.nprolog) and
-[supply packing](../examples/supply_packing.nprolog). They separate pure models,
+microbenchmarks: [Sudoku](../examples/sudoku4.infera),
+[river crossing](../examples/river_crossing.infera),
+[job-shop scheduling](../examples/job_shop.infera),
+[courier routes](../examples/route_planning.infera) and
+[supply packing](../examples/supply_packing.infera). They separate pure models,
 bounded search and DCG reports, and include impossible and boundary cases.
 
 ### Correctness and regression coverage

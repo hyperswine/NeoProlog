@@ -2,7 +2,7 @@
 # no threads. Each line a client sends goes to every other client. New
 # clients may join at any time; the relay ends when the last client leaves.
 #
-#   infera run examples/chat.nprolog 0     # port 0 picks a free port
+#   infera run examples/chat.infera 0     # port 0 picks a free port
 #
 # The listener is first in every wait, so a client that connected is
 # registered before lines from earlier clients are relayed.

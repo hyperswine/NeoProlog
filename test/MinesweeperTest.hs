@@ -19,7 +19,7 @@ renderRules rules = "[" ++ intercalate ", "
 
 loadExample :: PropertyT IO Program
 loadExample = do
-  source <- evalIO (readFile "examples/minesweeper.nprolog")
+  source <- evalIO (readFile "examples/minesweeper.infera")
   items <- evalEither (parseFile source)
   -- The shipped file includes an inline query for interactive use. Build and
   -- check its declarations/clauses without executing that entry point.

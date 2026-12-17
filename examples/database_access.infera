@@ -29,7 +29,7 @@
 #                  while it waits, so no new reader can overtake it (from
 #                  Downey, The Little Book of Semaphores)
 #
-# Run from the repository root:  infera examples/database_access.nprolog
+# Run from the repository root:  infera examples/database_access.infera
 
 # ── States ───────────────────────────────────────────────────────────────────
 #

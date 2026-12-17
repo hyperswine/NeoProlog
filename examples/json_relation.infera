@@ -1,6 +1,6 @@
 <- import "std/verify".
 # One relation, three uses: JSON text <-> a structured value.
-# Run: infera examples/json_relation.nprolog
+# Run: infera examples/json_relation.infera
 #
 # Values: null | true | false | num N | str S | array Values | object Pairs.
 # An object is an ordered list of (pair String Value), preserving duplicate keys.

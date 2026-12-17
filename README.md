@@ -47,8 +47,8 @@ selects; build with `DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 ## Usage
 
 ```
-infera <file.nprolog>      # load a file, run its inline queries, drop into the REPL
-infera reg <file.nprolog>  # register a module in ./neoprolog.conf
+infera <file.infera>      # load a file, run its inline queries, drop into the REPL
+infera reg <file.infera>  # register a module in ./neoprolog.conf
 infera check <files...>    # parse and analyse files, report errors (exit 1 on failure)
 infera check --json <files...> # diagnostics and recursion verdicts for editors and tools
 infera check --json --stdin <file> # check source from stdin at this file's path
@@ -100,11 +100,11 @@ REPL: clauses end with `.`, queries with `?`.  Commands: `:load <file>`,
 `:trace <query?>`, `:quit`.
 
 ```
-cabal run infera -- examples/stdlib.nprolog
+cabal run infera -- examples/stdlib.infera
 ```
 
 `:trace member X [a, b]?` traces one REPL query. The CLI equivalent is
-`infera --trace examples/stdlib.nprolog "member X [a, b]?"`; omitting the query
+`infera --trace examples/stdlib.infera "member X [a, b]?"`; omitting the query
 runs the file's inline queries. CLI events go to stderr and ordinary answers
 and output go to stdout. Runtime errors and incomplete searches exit nonzero.
 Events include `Call`, `Exit`, `Redo`, `Fail`, `Cut` and `Exception`, with
@@ -248,7 +248,7 @@ reverses the ordering; this does not change term identity.
   its own definition is two-valued as before. Programs that need this run on
   the reference engine. See
   [docs/2026-12-08-WELL-FOUNDED.md](docs/2026-12-08-WELL-FOUNDED.md) and
-  `examples/win_game.nprolog`.
+  `examples/win_game.infera`.
 * **Cut** uses explicit choice-stack barriers. It is transparent through `,`,
   `;` and the selected arm of `->`; `call`, `not`, `once`, `findall` and an
   if-then-else condition have isolated cut scopes. The public lazy search
@@ -298,15 +298,15 @@ Examples include `wc`, a small Lisp REPL, HTTP and chat, type inference,
 Datalog and watched-literal SAT. See the report for precise interfaces and
 local qualification limits.
 
-[`json_relation.nprolog`](examples/json_relation.nprolog) demonstrates one
+[`json_relation.infera`](examples/json_relation.infera) demonstrates one
 `json Text Value` relation used to parse, generate, validate, extract a field
 by unification, and generate a finite family of documents. Run it with
-`infera examples/json_relation.nprolog`.
+`infera examples/json_relation.infera`.
 
-[`8bitcpu.nprolog`](examples/8bitcpu.nprolog) demonstrates finite formal
+[`8bitcpu.infera`](examples/8bitcpu.infera) demonstrates finite formal
 verification: 20 counterexample-based checks of an 8-bit CPU, relational ALU
 contracts, a countdown ranking invariant and deliberately broken instructions.
-Run `infera examples/8bitcpu.nprolog`; the
+Run `infera examples/8bitcpu.infera`; the
 [CPU verification tutorial](docs/2026-11-17-CPU-VERIFICATION.md) states the
 exact domains and explains what each proof establishes.
 
@@ -314,8 +314,8 @@ The [term toolkit](docs/2026-11-15-TERM-TOOLKIT.md) provides `functor`, `arg`,
 `univ`, `copy_term`, `term_variables`, `compare` and `clause`, with fresh clause
 reflection for meta-interpreters. Structural requests on lists, zero-arity
 terms and invalid constructions raise runtime errors. See
-[`meta_vanilla.nprolog`](examples/meta_vanilla.nprolog) and
-[`meta_cost.nprolog`](examples/meta_cost.nprolog).
+[`meta_vanilla.infera`](examples/meta_vanilla.infera) and
+[`meta_cost.infera`](examples/meta_cost.infera).
 
 Other builtins: `term_str`, `str_lines`, `char_code`; comparisons order characters,
 strings and atoms as well as numbers.  The pure API’s legacy file helpers
@@ -324,7 +324,7 @@ preload literal paths; effect grammars accept paths computed at runtime.
 Dynamic facts: `seen : dynamic.` declares a predicate with no clauses whose
 facts are added with `assert (seen X)` and removed with `retract`/`retractall`
 from an `unsafe` predicate.  They live in the solver state, so they are
-undone on backtracking.  See `examples/io.nprolog`.
+undone on backtracking.  See `examples/io.infera`.
 
 ## CLP(Z)
 
@@ -347,7 +347,7 @@ removed from the other, so a model that names derived quantities with
 auxiliary variables prunes as well as one that posts the relation directly.
 Other non-linear constraints wait until they become linear or ground. Residual
 domains and constraints are shown in answers (`X in 4..5`, `X + Y #= 10`).
-See `examples/v2_clp.nprolog` (SEND + MORE = MONEY, N-queens).
+See `examples/v2_clp.infera` (SEND + MORE = MONEY, N-queens).
 
 `all_different` is a global constraint: fixed values are excluded from other
 variables, and bounded Hall-interval and matching checks detect impossible
@@ -385,12 +385,12 @@ placement enumerator remain available for exhaustive comparisons.
 
 ### Minefield generation
 
-`examples/minesweeper.nprolog` generates binary grids with an exact bomb count
+`examples/minesweeper.infera` generates binary grids with an exact bomb count
 and limits on every overlapping rectangular window. It uses the existing
 CLP(Z) solver; no new builtins are required.
 
 ```sh
-infera examples/minesweeper.nprolog
+infera examples/minesweeper.infera
 ```
 
 ```prolog
@@ -419,29 +419,29 @@ enumeration, with acceptance checks for the 10x10 / 50-bomb case.
 ## Examples
 
 Classic problems, each in one commented file whose inline queries print the
-results (`infera examples/queens.nprolog`):
+results (`infera examples/queens.infera`):
 
 | file | problem | technique |
 | --- | --- | --- |
-| `queens.nprolog` | N-queens three ways, solution counts, symmetry classes | generate and test, early pruning, CLP(Z) |
-| `blocks.nprolog` | blocks world: shortest plans, the Sussman anomaly, every reachable state | breadth-first search, tabling over a cyclic graph |
-| `timetable.nprolog` | a school week of teachers, courses, rooms and students | search plus CLP(Z) with reification; rules rechecked as queries |
-| `stable_matching.nprolog` | Gale-Shapley pairing, all stable pairings, electives with seats | list algorithms, a theorem checked on an instance |
-| `database_access.nprolog` | readers and writers sharing a database, four protocols | tabling as a model checker, shortest failing runs, fair loops |
-| `win_game.nprolog` | won, lost and drawn positions; the barber paradox | negation through recursion, the well-founded semantics |
-| `three_valued.nprolog` | undefined answers through rules, conjunction, disjunction, negation and `findall` | how the three truth values combine |
-| `coroutines.nprolog` | `freeze`, `when`, `dif`; map colouring with the tests posted first | suspended goals from `std/coroutine` |
-| `theorem_prover.nprolog` | first-order theorems by refutation | a leanTAP tableau, sound unification, iterative deepening |
-| `probabilistic.nprolog` | the probability of a path over uncertain edges | a ProbLog-style interpreter: explanations, then worlds |
-| `program_induction.nprolog` | learning grandparent and ancestor from examples | Metagol-style meta-interpretive learning with metarules |
-| `backwards_interpreter.nprolog` | programs with a given value; programming by example | a relational interpreter run backwards |
-| `partial_evaluation.nprolog` | specialising append and power to known input | unfolding with `clause` |
-| `logical_form.nprolog` | sentences to logic, and their truth in a model | a grammar that builds meanings, as in CHAT-80 |
-| `sudoku4.nprolog` | 4x4 Sudoku, unique clues, contradictions, all 288 grids | CLP(Z), global distinctness, separate model and labeling |
-| `river_crossing.nprolog` | wolf, goat and cabbage; both shortest safe plans | bounded search, iterative deepening, plan replay |
-| `job_shop.nprolog` | three jobs sharing a cutter and drill | precedence, reified non-overlap, minimum makespan |
-| `route_planning.nprolog` | courier routes with road closures and cycles | tabled reachability, simple paths, minimum travel cost |
-| `supply_packing.nprolog` | emergency supplies with stock, weight and money limits | bounded knapsack, integer optimization, ground accounting |
+| `queens.infera` | N-queens three ways, solution counts, symmetry classes | generate and test, early pruning, CLP(Z) |
+| `blocks.infera` | blocks world: shortest plans, the Sussman anomaly, every reachable state | breadth-first search, tabling over a cyclic graph |
+| `timetable.infera` | a school week of teachers, courses, rooms and students | search plus CLP(Z) with reification; rules rechecked as queries |
+| `stable_matching.infera` | Gale-Shapley pairing, all stable pairings, electives with seats | list algorithms, a theorem checked on an instance |
+| `database_access.infera` | readers and writers sharing a database, four protocols | tabling as a model checker, shortest failing runs, fair loops |
+| `win_game.infera` | won, lost and drawn positions; the barber paradox | negation through recursion, the well-founded semantics |
+| `three_valued.infera` | undefined answers through rules, conjunction, disjunction, negation and `findall` | how the three truth values combine |
+| `coroutines.infera` | `freeze`, `when`, `dif`; map colouring with the tests posted first | suspended goals from `std/coroutine` |
+| `theorem_prover.infera` | first-order theorems by refutation | a leanTAP tableau, sound unification, iterative deepening |
+| `probabilistic.infera` | the probability of a path over uncertain edges | a ProbLog-style interpreter: explanations, then worlds |
+| `program_induction.infera` | learning grandparent and ancestor from examples | Metagol-style meta-interpretive learning with metarules |
+| `backwards_interpreter.infera` | programs with a given value; programming by example | a relational interpreter run backwards |
+| `partial_evaluation.infera` | specialising append and power to known input | unfolding with `clause` |
+| `logical_form.infera` | sentences to logic, and their truth in a model | a grammar that builds meanings, as in CHAT-80 |
+| `sudoku4.infera` | 4x4 Sudoku, unique clues, contradictions, all 288 grids | CLP(Z), global distinctness, separate model and labeling |
+| `river_crossing.infera` | wolf, goat and cabbage; both shortest safe plans | bounded search, iterative deepening, plan replay |
+| `job_shop.infera` | three jobs sharing a cutter and drill | precedence, reified non-overlap, minimum makespan |
+| `route_planning.infera` | courier routes with road closures and cycles | tabled reachability, simple paths, minimum travel cost |
+| `supply_packing.infera` | emergency supplies with stock, weight and money limits | bounded knapsack, integer optimization, ground accounting |
 
 The last five examples keep facts, pure models, search and DCG reports separate.
 Constraints precede labeling; negation in graph searches sees ground states.
@@ -463,7 +463,7 @@ cabal run bench:core-major --enable-optimization=2 -- --case example-job-shop --
 ## Modules
 
 ```
-infera reg examples/mymod.nprolog   # → mymod#<sha1> in ./neoprolog.conf
+infera reg examples/mymod.infera   # → mymod#<sha1> in ./neoprolog.conf
 ```
 
 ```prolog
@@ -474,7 +474,7 @@ main <- mymod:greet "world".
 Imported clauses and declarations are prefixed with `mymod:`; a module's own
 imports are resolved recursively.
 
-The repository includes `infera.conf` so `examples/facts2.nprolog` can resolve
+The repository includes `infera.conf` so `examples/facts2.infera` can resolve
 its existing `facts#...` reference from a fresh checkout. Module IDs are exact
 keys in the selected configuration; imports do not guess a file from its name.
 `neoprolog.conf` takes precedence over `infera.conf`, and the files are not
@@ -589,7 +589,6 @@ test/MachineEnvironmentTest.hs branch-owned environments and graph relocation mo
 test/MachineGeneralReclaimTest.hs non-tail collection with contracts, cuts and effects
 test/PerformanceDiagnosticTest.hs generated performance-advice models and precise source locations
 examples/               stdlib, v2_decls, v2_clp, v2_tabling, breadboard (CLP placer), jumpman (one rule set: verify / solve / play / generate), the classics above, ...
-Formula/infera.rb       Homebrew formula
 bench/                  engine benchmarks (infera vs swipl vs scryer)
 bench/check-tail-memory.py fresh-process residency gate, including CI quick mode
 bench/machine-minefield.hs validated larger minefield setup/generation regression runner

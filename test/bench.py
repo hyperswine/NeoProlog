@@ -30,8 +30,8 @@ def without_entry_queries(source):
     return "\n".join(line for line in source.splitlines() if not line.lstrip().startswith(">"))
 
 
-mines = without_entry_queries((root / "examples/minesweeper.nprolog").read_text())
-breadboard = without_entry_queries((args.breadboard or root / "examples/breadboard.nprolog").read_text())
+mines = without_entry_queries((root / "examples/minesweeper.infera").read_text())
+breadboard = without_entry_queries((args.breadboard or root / "examples/breadboard.infera").read_text())
 cases = {
     "mine-setup-16": (mines, "once (minefield_constraints 16 16 50 [window 2 2 2] _ _)"),
     "mine-seeded-10": (mines, "once (minefield_seed 10 10 50 [window 2 2 2] 42 Grid)"),
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="infera-bench-") as directory:
     for name, (source, goal) in cases.items():
         if args.case and name not in args.case:
             continue
-        target = Path(directory) / (name + ".nprolog")
+        target = Path(directory) / (name + ".infera")
         target.write_text(source + "\n> " + goal + "?\n")
         samples = []
         status = "ok"

@@ -13,7 +13,7 @@ class Tests:
         self.n = 0
     def execute(self, source, *args, code=0, stdin='', run=True, timeout=15):
         self.n += 1
-        p = self.dir / f'test{self.n}.nprolog'; p.write_text(source)
+        p = self.dir / f'test{self.n}.infera'; p.write_text(source)
         result = subprocess.run([str(self.binary), *(['run'] if run else []), str(p), *args],
                                 input=stdin if run else ':quit\n', text=True, capture_output=True,
                                 cwd=self.dir, env=self.env, timeout=timeout)
@@ -25,7 +25,7 @@ class Tests:
         lines = re.findall(r'^Result = (.+)$', p.stdout,re.M)
         require(lines == [expected], (goal,expected,p.stdout))
     def check(self, source, error=False):
-        self.n += 1; p=self.dir/f'check{self.n}.nprolog';p.write_text(source)
+        self.n += 1; p=self.dir/f'check{self.n}.infera';p.write_text(source)
         result=subprocess.run([str(self.binary),'check','--json',str(p)],text=True,capture_output=True,cwd=self.dir,env=self.env)
         rows=json.loads(result.stdout)['diagnostics']
         require(any(x['severity']=='error' for x in rows)==error,(source,rows))
@@ -100,7 +100,7 @@ def attributes(t):
     t.pure(demo,'put_attr X demo a, copy_term_nat X Y, not (get_attr Y demo _), Result = yes','yes')
     t.pure(demo,'put_attr X demo a, (del_attr X demo, fail ; get_attr X demo a), Result = yes','yes')
     t.pure(src,'freeze X (is N 1), when (ground (pair X Y)) (is M 2), X = a, Y = b, Result = [N,M]','[1, 2]')
-    dpll=(ROOT/'examples/dpll.nprolog').read_text().split('\n> ')[0]
+    dpll=(ROOT/'examples/dpll.infera').read_text().split('\n> ')[0]
     rng=random.Random(917)
     for _ in range(30):
         n=3; clauses=[[(rng.randrange(n),rng.randrange(2)) for _ in range(rng.randrange(0,4))] for _ in range(rng.randrange(0,6))]
@@ -132,7 +132,7 @@ def effects(t):
     target=t.dir/'out.txt'
     p=t.execute(t.main(f'open (file {json.dumps(str(target))}) write (ok H), say_to H "saved", close H'))
     require(target.read_text()=='saved',p)
-    wc=ROOT/'examples/wc.nprolog'
+    wc=ROOT/'examples/wc.infera'
     text='one two\nthree λ\nlast'
     target.write_text(text)
     p=subprocess.run([str(t.binary),'run',str(wc),str(target)],text=True,capture_output=True,cwd=t.dir,env=t.env)
@@ -151,7 +151,7 @@ def effects(t):
         ('log_report','','sum: 6\n','visiting 1\nvisiting 2\nvisiting 3\n'),
         ('wc','one two\nlast', '1 3 12\n','')]:
         t.n+=1
-        p=subprocess.run([str(t.binary),'run',str(ROOT/'examples'/(name+'.nprolog'))],input=stdin,text=True,capture_output=True,cwd=t.dir,env=t.env,timeout=10)
+        p=subprocess.run([str(t.binary),'run',str(ROOT/'examples'/(name+'.infera'))],input=stdin,text=True,capture_output=True,cwd=t.dir,env=t.env,timeout=10)
         require(p.returncode==0 and p.stdout==stdout and p.stderr==stderr,p)
     # Pure random state is reproducible.
     t.pure('<- import "std/os".','random 1 S Result','1015568748')
@@ -159,7 +159,7 @@ def effects(t):
 
 def network(t):
     # Real loopback, including two simultaneously connected clients for wait.
-    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/http_hello.nprolog'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
+    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/http_hello.infera'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
     try:
         line=p.stdout.readline(); match=re.search(r'(\d+)\s*$',line.strip());require(match is not None,line)
         with socket.create_connection(('127.0.0.1',int(match.group(1))),timeout=5) as s:
@@ -173,7 +173,7 @@ def network(t):
         require(p.wait(timeout=5)==0,p.stderr.read())
     finally:
         if p.poll() is None:p.kill();p.wait()
-    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/chat.nprolog'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
+    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/chat.infera'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
     try:
         line=p.stdout.readline();port=int(re.search(r'(\d+)\s*$',line.strip()).group(1))
         with socket.create_connection(('127.0.0.1',port),timeout=5) as a, socket.create_connection(('127.0.0.1',port),timeout=5) as b:
@@ -186,7 +186,7 @@ def network(t):
     # A late third client is registered before relaying, and the relay ends
     # only when the last client leaves.
     t.n+=1
-    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/chat.nprolog'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
+    p=subprocess.Popen([str(t.binary),'run',str(ROOT/'examples/chat.infera'),'0'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
     try:
         line=p.stdout.readline();port=int(re.search(r'(\d+)\s*$',line.strip()).group(1))
         a=socket.create_connection(('127.0.0.1',port),timeout=5); b=socket.create_connection(('127.0.0.1',port),timeout=5)
@@ -201,7 +201,7 @@ def network(t):
     finally:
         if p.poll() is None:p.kill();p.wait()
     # A fault must close its listening socket before the process exits.
-    t.n+=1;path=t.dir/'fault-socket.nprolog'
+    t.n+=1;path=t.dir/'fault-socket.infera'
     path.write_text(t.main('open (listen "127.0.0.1" 0) update (ok L), handle_address L A, say (fmt "~w\\n" [A]), { X is 1 / 0 }'))
     p=subprocess.run([str(t.binary),'run',str(path)],text=True,capture_output=True,cwd=t.dir,env=t.env,timeout=10)
     require(p.returncode==2 and str(path) in p.stderr,p)
@@ -210,7 +210,7 @@ def network(t):
         probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);probe.bind(('127.0.0.1',port))
     # UDP echo through the same handle registry.
     source=t.main('open (udp 0) update (ok H), handle_address H Address, say (fmt "~w\\n" [Address]), recv_from H 100 (ok (packet Peer Bytes)), send_to H Peer Bytes ok, close H')
-    t.n+=1;path=t.dir/'udp.nprolog';path.write_text(source)
+    t.n+=1;path=t.dir/'udp.infera';path.write_text(source)
     p=subprocess.Popen([str(t.binary),'run',str(path)],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
     try:
         line=p.stdout.readline();port=int(re.search(r'(\d+)\s*$',line.strip()).group(1))
@@ -224,7 +224,7 @@ def network(t):
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as listener:
         listener.bind(sockpath);listener.listen()
         source=t.main(f'open (unix {json.dumps(sockpath)}) update (ok H), say_to H "hello\\n", read_line H R, say (fmt "~w" [R]), close H')
-        path=t.dir/'unix.nprolog';path.write_text(source)
+        path=t.dir/'unix.infera';path.write_text(source)
         p=subprocess.Popen([str(t.binary),'run',str(path)],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=t.dir,env=t.env)
         try:
             listener.settimeout(5)

@@ -22,7 +22,7 @@ QUERIES = [('findall R (t1 0 R) L', 'L = [zero]'), ('findall R (t1 1.0 R) L', 'L
 
 def run(query, jit):
     with tempfile.TemporaryDirectory(prefix="infera-ite-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> " + query + "?\n")
         result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)

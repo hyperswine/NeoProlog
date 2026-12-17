@@ -14,7 +14,7 @@ import Infera.Error (showPredKey)
 import Infera.Arith (arithOps, evalArithSafe)
 import Infera.Effects (effectKeys, effectViolations)
 import Infera.Infer (builtinDet)
-import Infera.Module (loadLocatedFile, loadLocatedWithSources)
+import Infera.Module (hasOldExtension, loadLocatedFile, loadLocatedWithSources, oldExtensionMessage)
 import Infera.Infer (inferProgram, groundDependencies)
 import Infera.Program
 import Infera.Stratification (negativeCycles)
@@ -63,7 +63,7 @@ reportLoaded :: Either (SourceSpan, String) [LocatedTopLevel] -> ([Diagnostic], 
 reportLoaded result = case result of
   Left _ -> (diagnoseLoaded result, [])
   -- Intent: inference and the termination verdicts are the expensive part of
-  -- a check (about half its time on examples/breadboard.nprolog), and the
+  -- a check (about half its time on examples/breadboard.infera), and the
   -- diagnostics and the per-predicate facts both need them. Computing each
   -- list from its own 'inferProgram' ran the analysis twice for every
   -- @check --json@, which pushed that example past the CLI test's 20 s
@@ -107,13 +107,17 @@ diagnose :: [LocatedTopLevel] -> [Diagnostic]
 diagnose items = diagnoseWith (analyse items) items
 
 diagnoseWith :: Analysis -> [LocatedTopLevel] -> [Diagnostic]
-diagnoseWith (Analysis inferred found) items = concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpan i)) /= "<std/"] ++
+diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspect [i | i <- items, take 5 (spanFile (locatedSpan i)) /= "<std/"] ++
   [Diagnostic (maybe (SourceSpan "<program>" 1 1 1 2) id (Map.lookup key firstClauseSpans)) Error "io-error" msg
   | (key,msg) <- effectViolations prog]
   ++ recursionDiagnostics
   ++ wellFoundedDiagnostics
   where
     prog = buildProgram (map locatedItem items)
+    -- Once per file, imported files included: each has to be renamed.
+    oldExtensions =
+      [ Diagnostic (SourceSpan file 1 1 1 2) Warning "old-extension" oldExtensionMessage
+      | file <- nub (map (spanFile . locatedSpan) items), hasOldExtension file ]
     -- Report what the well-founded routing decided, which nothing else told
     -- the user. The analysis runs on the inferred program, the one the
     -- loader builds for execution: tabling is on by default only for

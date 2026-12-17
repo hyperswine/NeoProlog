@@ -9,7 +9,7 @@ sources :: [(String,String)]
 sources = $(do
   let names = ["list","order","aggregate","assoc","str","dcg","coroutine","io","net","os","verify"]
   pairs <- mapM (\n -> do
-    let path = "std/" ++ n ++ ".nprolog"
+    let path = "std/" ++ n ++ ".infera"
     addDependentFile path
     src <- runIO (readFile path)
     pure ("std/" ++ n,src)) names

@@ -560,7 +560,7 @@ prop_infer_commit_is_sound = unit $ do
 -- for pruning. Input hints may overestimate prerequisites of relational calls.
 prop_infer_stdlib_golden :: Property
 prop_infer_stdlib_golden = unit $ do
-  res <- evalIO (loadFile "test/fixtures/legacy-stdlib.nprolog")
+  res <- evalIO (loadFile "test/fixtures/legacy-stdlib.infera")
   prog <- case res of
     Left err -> annotate err >> failure
     Right (p, _) -> pure p
@@ -645,7 +645,7 @@ prop_effects_require_unsafe = unit $ do
   assertAnswers "log : unsafe.\nlog X <- write X, nl." "log hi?" ["hi\n", "true."]
   assertAnswers "" "write direct, nl?" ["direct\n", "true."]
   -- the checker reports the same thing with a position
-  ds <- evalIO (checkSource "gate.nprolog" bad [])
+  ds <- evalIO (checkSource "gate.infera" bad [])
   map diagnosticCode ds === ["unsafe-call"]
 
 prop_dcg_output :: Property
@@ -908,7 +908,7 @@ prop_label_minimum_matches_exhaustive = property $ do
 
 prop_breadboard_optimization :: Property
 prop_breadboard_optimization = unit $ do
-  source <- evalIO (readFile "examples/breadboard.nprolog")
+  source <- evalIO (readFile "examples/breadboard.infera")
   -- Preserve the previous exhaustive implementation as an independent oracle.
   let oracle = unlines
         [ "min_cost [cost C P] C P.",
@@ -949,7 +949,7 @@ prop_breadboard_optimization = unit $ do
 prop_modules_import_and_qualify :: Property
 prop_modules_import_and_qualify = unit $ do
   tmp <- evalIO getTemporaryDirectory
-  let modPath = tmp </> "infera_test_mod.nprolog"
+  let modPath = tmp </> "infera_test_mod.infera"
       modSrc = unlines ["twice : det (int: <=) (int: =>).", "twice X Y <- Y is X * 2.", "helper 1."]
       conf = Map.fromList [("mymod#abc", modPath)]
   evalIO (writeFile modPath modSrc)

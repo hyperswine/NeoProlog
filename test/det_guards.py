@@ -61,7 +61,7 @@ SIGS = {"ins": "semidet", "look": "nondet", "range": "nondet"}
 
 def run(query, jit):
     with tempfile.TemporaryDirectory(prefix="infera-det-guards-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> " + query + "?\n")
         result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
@@ -72,7 +72,7 @@ def run(query, jit):
 
 def det(name):
     with tempfile.TemporaryDirectory(prefix="infera-det-guards-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM)
         out = subprocess.run([binary, str(target)], cwd=tmp, input=":sig %s\n" % name,
                              capture_output=True, text=True, timeout=60).stdout

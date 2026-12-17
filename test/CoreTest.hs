@@ -15,10 +15,10 @@ import qualified Infera.Engine.Reference as Reference
 import qualified Infera.Machine.Control as Machine
 
 parityFiles :: [FilePath]
-parityFiles = ["test/core/parity-toolkit.nprolog", "examples/meta_vanilla.nprolog", "examples/meta_cost.nprolog","test/core/parity-basic.nprolog", "test/core/parity-edge.nprolog", "test/core/parity-tabling.nprolog", "test/core/parity-dynamic.nprolog", "test/core/parity-minimize.nprolog", "test/core/parity-clp.nprolog", "test/core/parity-contracts.nprolog", "test/core/parity-structures.nprolog",
-  "test/core/parity-decisions.nprolog", "test/core/parity-delta.nprolog", "test/core/parity-liveness.nprolog", "test/core/parity-native-clp.nprolog", "test/core/parity-mutable-clp.nprolog", "test/core/parity-slots.nprolog", "test/core/parity-arith.nprolog", "test/core/parity-reclaim.nprolog", "test/core/parity-jit.nprolog", "test/core/parity-shallow.nprolog", "test/core/parity-write.nprolog", "test/core/parity-scan.nprolog", "test/core/parity-filter.nprolog", "test/core/parity-exclusive.nprolog", "test/core/parity-clause.nprolog",
-  "examples/sudoku4.nprolog", "examples/river_crossing.nprolog", "examples/job_shop.nprolog",
-  "examples/route_planning.nprolog", "examples/supply_packing.nprolog"]
+parityFiles = ["test/core/parity-toolkit.infera", "examples/meta_vanilla.infera", "examples/meta_cost.infera","test/core/parity-basic.infera", "test/core/parity-edge.infera", "test/core/parity-tabling.infera", "test/core/parity-dynamic.infera", "test/core/parity-minimize.infera", "test/core/parity-clp.infera", "test/core/parity-contracts.infera", "test/core/parity-structures.infera",
+  "test/core/parity-decisions.infera", "test/core/parity-delta.infera", "test/core/parity-liveness.infera", "test/core/parity-native-clp.infera", "test/core/parity-mutable-clp.infera", "test/core/parity-slots.infera", "test/core/parity-arith.infera", "test/core/parity-reclaim.infera", "test/core/parity-jit.infera", "test/core/parity-shallow.infera", "test/core/parity-write.infera", "test/core/parity-scan.infera", "test/core/parity-filter.infera", "test/core/parity-exclusive.infera", "test/core/parity-clause.infera",
+  "examples/sudoku4.infera", "examples/river_crossing.infera", "examples/job_shop.infera",
+  "examples/route_planning.infera", "examples/supply_packing.infera"]
 
 data Observed = Observed [String] [String] Bool deriving (Eq, Show)
 
@@ -76,7 +76,7 @@ prop_fallback = withTests 1 . property $ do
 -- sum is independent of all three evaluators, and collection is exercised.
 prop_large_declared_tail :: Property
 prop_large_declared_tail = withTests 1 . property $ do
-  loaded <- evalIO (loadFile "test/core/parity-contracts.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-contracts.infera")
   (program, _) <- either (\e -> annotate e >> failure) pure loaded
   query <- either (\e -> annotate e >> failure) pure (parseQuery "count 50000 0 R?")
   let expected = Observed ["R = 1250025000"] [] False
@@ -96,7 +96,7 @@ prop_large_declared_tail = withTests 1 . property $ do
 -- the core engine runs (the reference engine is quadratic on this program).
 prop_trail_fills_under_kernels :: Property
 prop_trail_fills_under_kernels = withTests 1 . property $ do
-  loaded <- evalIO (loadFile "test/core/parity-jit.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-jit.infera")
   (program, _) <- either (\e -> annotate e >> failure) pure loaded
   forM_ [("bound_then_undone 6000 F?", "F = 6000"), ("bound_sum 6000 S?", "S = 36000")] $ \(text, answer) -> do
     query <- either (\e -> annotate e >> failure) pure (parseQuery text)

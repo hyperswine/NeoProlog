@@ -1,7 +1,7 @@
 # The wolf, goat and cabbage crossing. The farmer takes at most one passenger.
 # Neither wolf/goat nor goat/cabbage may be left together without the farmer.
 # State = [Farmer,Wolf,Goat,Cabbage], with banks 0 (left) and 1 (right).
-# Run: infera examples/river_crossing.nprolog
+# Run: infera examples/river_crossing.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls shortest/1 outside its currently verified modes.
 report : unsafe.

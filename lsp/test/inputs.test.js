@@ -10,9 +10,9 @@ const { checkerInputs, executableIdentity } = require('../server/inputs')
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'infera-inputs-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const file = path.join(root, 'main.nprolog')
-  const lib = path.join(root, 'lib.nprolog'), leaf = path.join(root, 'leaf.nprolog')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.nprolog\nleaf#test leaf.nprolog\n')
+  const file = path.join(root, 'main.infera')
+  const lib = path.join(root, 'lib.infera'), leaf = path.join(root, 'leaf.infera')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.infera\nleaf#test leaf.infera\n')
   fs.writeFileSync(lib, '<- import "leaf#test".\nlib.\n')
   fs.writeFileSync(leaf, 'leaf.\n')
   return { root, file, lib, leaf, source: '<- import "lib#test".\nmain.\n' }
@@ -21,7 +21,7 @@ function fixture(t) {
 test('checker inputs follow transitive imports and exclude unrelated buffers', t => {
   const { file, lib, leaf, source, root } = fixture(t)
   const inputs = checkerInputs(file, source, [{ path: leaf, text: 'changed.\n' },
-    { path: path.join(root, 'other.nprolog'), text: 'unrelated.\n' }])
+    { path: path.join(root, 'other.infera'), text: 'unrelated.\n' }])
   assert.deepEqual(inputs.dependencies, new Set([file, lib, leaf]))
   assert.deepEqual(inputs.buffers, [{ path: leaf, text: 'changed.\n' }])
   assert.equal(checkerInputs(file, source, [{ path: leaf, text: 'changed.\n' }]).signature, inputs.signature)
@@ -40,16 +40,16 @@ test('input signatures use contents and track missing dependencies and configura
   assert.ok(missing.dependencies.has(leaf))
   fs.writeFileSync(leaf, 'leaf.\n')
   assert.equal(checkerInputs(file, source, []).signature, original)
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test leaf.nprolog\n')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test leaf.infera\n')
   assert.notEqual(checkerInputs(file, source, []).signature, original)
 })
 
 test('cyclic imports terminate and keep the root configuration for nested imports', t => {
   const { file, root, source } = fixture(t)
   const nested = path.join(root, 'nested'); fs.mkdirSync(nested)
-  const lib = path.join(nested, 'lib.nprolog')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test nested/lib.nprolog\nleaf#test main.nprolog\n')
-  fs.writeFileSync(path.join(nested, 'neoprolog.conf'), 'leaf#test wrong.nprolog\n')
+  const lib = path.join(nested, 'lib.infera')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test nested/lib.infera\nleaf#test main.infera\n')
+  fs.writeFileSync(path.join(nested, 'neoprolog.conf'), 'leaf#test wrong.infera\n')
   fs.writeFileSync(lib, '<- import "leaf#test".\nlib.\n')
   const inputs = checkerInputs(file, source, [])
   assert.deepEqual(inputs.dependencies, new Set([file, lib]))
@@ -58,7 +58,7 @@ test('cyclic imports terminate and keep the root configuration for nested import
 
 test('open buffers override imported paths through symlinks', t => {
   const { file, root, leaf, source } = fixture(t)
-  const alias = path.join(root, 'alias.nprolog'); fs.symlinkSync(leaf, alias)
+  const alias = path.join(root, 'alias.infera'); fs.symlinkSync(leaf, alias)
   const inputs = checkerInputs(file, source, [{ path: alias, text: 'unsaved.\n' }])
   assert.deepEqual(inputs.buffers, [{ path: leaf, text: 'unsaved.\n' }])
 })

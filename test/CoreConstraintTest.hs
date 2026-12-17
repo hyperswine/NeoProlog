@@ -105,7 +105,7 @@ prop_boundaries = withTests 1 . property $ do
 
 prop_fixture :: Property
 prop_fixture = withTests 1 . property $ do
-  loaded <- evalIO (loadFile "test/core/parity-native-clp.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-native-clp.infera")
   (program, queries) <- evalEither loaded
   forM_ queries $ \query -> do
     annotate (show (queryGoals query))

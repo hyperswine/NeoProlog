@@ -1,7 +1,7 @@
 # Magic Squares (3x3 normal magic square over 1..9 with magic sum 15, and
 # symmetric 4x4 magic square over 1..16 with magic sum 34).
 # Exercises both CLP(Z) propagation and native whole-clause backtracking search.
-# Run: infera examples/magic_square.nprolog
+# Run: infera examples/magic_square.infera
 <- notable.
 
 # 1. CLP(Z) model for the 3x3 magic square.

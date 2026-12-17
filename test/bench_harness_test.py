@@ -31,7 +31,7 @@ stdin = sys.stdin.read()
 sources = {}
 for arg in sys.argv[1:]:
     path = Path(arg)
-    if path.suffix in (".nprolog", ".pl") and path.is_file():
+    if path.suffix in (".infera", ".pl") and path.is_file():
         sources[str(path)] = path.read_text()
 with open(os.environ["BENCH_TEST_LOG"], "a") as log:
     log.write(json.dumps({"case": case, "engine": os.environ["INFERA_BENCH_ENGINE"],

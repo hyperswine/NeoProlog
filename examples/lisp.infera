@@ -29,7 +29,7 @@ step : unsafe.
 # the global environment for later lines, so definitions can be recursive.
 # EOF exits the REPL normally.
 #
-#   printf '(define sq (lambda (n) (times n n)))\n(sq 12)\n' | infera run examples/lisp.nprolog
+#   printf '(define sq (lambda (n) (times n n)))\n(sq 12)\n' | infera run examples/lisp.infera
 
 # ── The REPL: effects only here ──────────────────────────────────────────
 

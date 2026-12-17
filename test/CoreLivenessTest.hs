@@ -55,7 +55,7 @@ direct limit program query = do
 
 prop_fixture :: Property
 prop_fixture = unit $ do
-  loaded <- evalIO (loadFile "test/core/parity-liveness.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-liveness.infera")
   (program, queries) <- evalEither loaded
   forM_ queries $ \query -> do
     annotate (show (queryGoals query))
@@ -83,7 +83,7 @@ prop_generated_slots = withTests 100 . property $ do
 
 prop_retained_answers :: Property
 prop_retained_answers = unit $ do
-  loaded <- evalIO (loadFile "test/core/parity-liveness.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-liveness.infera")
   (program, _) <- evalEither loaded
   query <- evalEither (parseQuery "branch Out?")
   other <- evalEither (parseQuery "constraint_undo Out?")
@@ -125,7 +125,7 @@ prop_sparse_identity_rollback = unit $ do
 
 prop_dead_graph_reclaimed :: Property
 prop_dead_graph_reclaimed = unit $ do
-  loaded <- evalIO (loadFile "test/core/parity-liveness.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-liveness.infera")
   (program, _) <- evalEither loaded
   forM_ [100, 300] $ \size -> do
     query <- evalEither (parseQuery ("dead_sibling " ++ show size ++ " Out, churn 4000?"))

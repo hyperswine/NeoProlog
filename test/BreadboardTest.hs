@@ -12,7 +12,7 @@ import System.Timeout (timeout)
 
 loadExample :: PropertyT IO Program
 loadExample = do
-  source <- evalIO (readFile "examples/breadboard.nprolog")
+  source <- evalIO (readFile "examples/breadboard.infera")
   items <- evalEither (parseFile source)
   -- The shipped file includes report queries for interactive use. Build and
   -- check its declarations/clauses without executing those entry points.

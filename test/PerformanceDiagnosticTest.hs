@@ -28,7 +28,7 @@ generated :: PropertyT IO () -> Property
 generated = withTests 200 . property
 
 located :: String -> PropertyT IO [LocatedTopLevel]
-located source = annotate source >> evalEither (parseLocatedFile "buffer.nprolog" source)
+located source = annotate source >> evalEither (parseLocatedFile "buffer.infera" source)
 
 performance :: String -> PropertyT IO [Diagnostic]
 performance source = filter (isPrefixOf "perf-" . diagnosticCode) . diagnose <$> located source
@@ -194,13 +194,13 @@ prop_identifier_positions = generated $ do
   let prefix = concatMap (\comment -> "# " ++ name ++ " " ++ comment ++ newline) comments ++ indent
       headText = name ++ " X <- X = \"😀\", "
       source = prefix ++ headText ++ name ++ " X, true."
-      expected = identifierSpan "buffer.nprolog" (prefix ++ headText) name
+      expected = identifierSpan "buffer.infera" (prefix ++ headText) name
   items <- located source
   ds <- performance source
   map diagnosticCode ds === [nonTailCode]
   map diagnosticSpan ds === [expected]
   map diagnosticSeverity ds === [Information]
-  map locatedHeadSpan items === [Just (identifierSpan "buffer.nprolog" prefix name)]
+  map locatedHeadSpan items === [Just (identifierSpan "buffer.infera" prefix name)]
   assert ("\"severity\":\"information\"" `contains` diagnosticsJSON ds)
   where contains needle haystack = any (needle `isPrefixOf`) (tails haystack)
         tails [] = [[]]
@@ -216,7 +216,7 @@ prop_ambiguous_identical_sites = unit $ do
   -- A head and one equal body term remain distinct roles: the head must not
   -- make a unique recursive call look ambiguous.
   unique <- performance "spin X <- spin X, true."
-  map diagnosticSpan unique === [identifierSpan "buffer.nprolog" "spin X <- " "spin"]
+  map diagnosticSpan unique === [identifierSpan "buffer.infera" "spin X <- " "spin"]
 
 sourceAt :: String -> SourceSpan -> Maybe String
 sourceAt source span' = do
@@ -245,7 +245,7 @@ prop_located_parser_equivalence = generated $ do
     forM_ (locatedGoalSpans item) $ \(term, span') -> case functorOf term of
       Nothing -> annotateShow term >> failure
       Just (identifier, _) -> do
-        spanFile span' === "buffer.nprolog"
+        spanFile span' === "buffer.infera"
         text <- evalMaybe (sourceAt source span')
         if text == identifier
           then pure () -- Named sites retain their exact identifier token.
@@ -281,8 +281,8 @@ prop_unsaved_import_locations :: Property
 prop_unsaved_import_locations = unit $ do
   (ds, dependency, diskContents) <- evalIO $ withTemporaryDirectory $ \directory ->
     withCurrentDirectory directory $ do
-      let root = directory </> "main.nprolog"
-          dependency = directory </> "library.nprolog"
+      let root = directory </> "main.infera"
+          dependency = directory </> "library.infera"
           saved = "loop X <- true."
           unsaved = "# 😀\r\n\tloop X <- X = \"😀\", loop X, true."
       writeFile root "entry."

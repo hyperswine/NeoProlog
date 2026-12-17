@@ -20,7 +20,7 @@
 # The second half assigns students to electives with limited seats: the same
 # algorithm with capacities, known as the college admissions problem.
 #
-# Run from the repository root:  infera examples/stable_matching.nprolog
+# Run from the repository root:  infera examples/stable_matching.infera
 
 # The algorithm and the search pass growing lists from call to call, so
 # memoising their calls would only copy those lists into tables.

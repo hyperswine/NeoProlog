@@ -53,7 +53,7 @@ class Runner:
 
     def query(self, goal, source=None):
         self.queries += 1
-        path = self.directory / f'cpu{self.queries}.nprolog'
+        path = self.directory / f'cpu{self.queries}.infera'
         path.write_text((self.source if source is None else source) + '\n> ' + goal + '?\n')
         result = subprocess.run([str(self.binary), str(path), '+RTS', '-N1', '-RTS'],
                                 input=':quit\n', capture_output=True, text=True,
@@ -163,7 +163,7 @@ class Runner:
             assert steps == 2 + 3 * n
             wanted.append((n, steps, *state))
         assert actual == wanted
-        companion = (ROOT / 'examples/my8bitcpu.nprolog').read_text().split('\n> ', 1)[0]
+        companion = (ROOT / 'examples/my8bitcpu.infera').read_text().split('\n> ', 1)[0]
         for op, pc, next_pc, expected_b in [('ldb', 1, 2, 100), ('movb', 9, 10, 23)]:
             code = companion + ('\ninstr 9 movb.' if op == 'movb' else '')
             actual = list(self.rows(f'between 0 1 Z0, between 0 1 C0, step (cpu {pc} 23 91 Z0 C0) '
@@ -176,7 +176,7 @@ def main():
     ap.add_argument('binary', type=Path)
     ap.add_argument('--all-modes', action='store_true')
     args = ap.parse_args()
-    source = (ROOT / 'examples/8bitcpu.nprolog').read_text().split('\n> ', 1)[0]
+    source = (ROOT / 'examples/8bitcpu.infera').read_text().split('\n> ', 1)[0]
     modes = [('1', '1'), ('0', '1'), ('1', '0'), ('0', '0')] if args.all_modes else [('1', '1')]
     for jit, stream in modes:
         start = time.monotonic()

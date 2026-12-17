@@ -58,7 +58,7 @@ QUERIES = [
 
 def run(source, query, jit):
     with tempfile.TemporaryDirectory(prefix="infera-index-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(source + "> " + query + "?\n")
         start = time.perf_counter()
         result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),

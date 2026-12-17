@@ -58,7 +58,7 @@ test('TextMate: every CLP operator stays an operator next to comments', async ()
 })
 
 test('TextMate and semantic lexer agree across the entire Minesweeper source', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../examples/minesweeper.nprolog'), 'utf8')
+  const source = fs.readFileSync(path.join(__dirname, '../../examples/minesweeper.infera'), 'utf8')
   const lines = await highlight(source)
   let operators = 0
   for (const token of tokenize(source)) {

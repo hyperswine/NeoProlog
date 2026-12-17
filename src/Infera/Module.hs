@@ -15,6 +15,8 @@ module Infera.Module
     buildChecked,
     preloadFiles,
     fileGoals,
+    hasOldExtension,
+    oldExtensionMessage,
   )
 where
 
@@ -36,7 +38,7 @@ import Infera.Program
 import Infera.Syntax
 import Numeric (showHex)
 import System.Directory (canonicalizePath, doesFileExist, getHomeDirectory)
-import System.FilePath (takeBaseName, (</>))
+import System.FilePath (takeBaseName, takeExtension, (</>))
 
 sha1Hex :: String -> String
 sha1Hex s = concatMap byte2hex (BS.unpack (SHA1.hash (BSC.pack s)))
@@ -44,6 +46,14 @@ sha1Hex s = concatMap byte2hex (BS.unpack (SHA1.hash (BSC.pack s)))
     byte2hex b =
       let h = showHex b ""
        in if length h == 1 then '0' : h else h
+
+-- | Whether a source file still has the 2.x extension. 3.x reads both, so
+-- this only decides whether to warn; 4.0 stops reading it.
+hasOldExtension :: FilePath -> Bool
+hasOldExtension path = takeExtension path == ".nprolog"
+
+oldExtensionMessage :: String
+oldExtensionMessage = "the .nprolog extension is deprecated and 4.0 will not read it; rename the file to .infera"
 
 type ModuleConf = Map String FilePath
 

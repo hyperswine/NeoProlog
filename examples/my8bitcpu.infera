@@ -1,4 +1,4 @@
-# Compact legacy companion. Formal-verification tutorial: 8bitcpu.nprolog.
+# Compact legacy companion. Formal-verification tutorial: 8bitcpu.infera.
 # CPU state: cpu PC A B ZF CF
 
 # Flags

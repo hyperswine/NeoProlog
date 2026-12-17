@@ -104,7 +104,7 @@ parity program query = do
   pure items
 
 loadFixture :: PropertyT IO (Program, [Query])
-loadFixture = evalIO (loadFile "test/core/parity-slots.nprolog") >>= evalEither
+loadFixture = evalIO (loadFile "test/core/parity-slots.infera") >>= evalEither
 
 prop_fixture :: Property
 prop_fixture = unit $ do

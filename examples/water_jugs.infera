@@ -1,7 +1,7 @@
 # Missionaries and Cannibals & Water Jugs state-space puzzles.
 # Three missionaries and three cannibals must cross a river using a boat that
 # holds one or two people, never leaving missionaries outnumbered on either bank.
-# Run: infera examples/water_jugs.nprolog
+# Run: infera examples/water_jugs.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls mc_walk/4 outside its currently verified modes.
 mc_plans : unsafe.

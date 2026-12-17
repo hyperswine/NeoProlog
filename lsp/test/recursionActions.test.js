@@ -2,7 +2,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { recursionActions } = require('../server/recursionActions')
-const uri = 'file:///test.nprolog'
+const uri = 'file:///test.infera'
 const diagnostic = (code, message) => ({ code, message, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } } })
 test('partial recursion offers marker and a non-executable guard reminder', () => {
   const result = recursionActions(uri, 'p X <- p X.', [diagnostic('partial-recursion', 'integer descent needs a preceding lower/upper guard; add `p : unsafe.`')])

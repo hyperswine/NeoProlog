@@ -56,7 +56,7 @@ async function until(predicate) {
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'infera-lsp-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const file = path.join(root, 'main.nprolog')
+  const file = path.join(root, 'main.infera')
   return { root, file, uri: pathToFileURL(file).href }
 }
 
@@ -75,7 +75,7 @@ async function semanticTokens(request, uri) {
 
 test('semantic tokens classify the Minesweeper CLP goals as operators, not comments', async t => {
   const { uri } = fixture(t)
-  const text = fs.readFileSync(path.join(__dirname, '../../examples/minesweeper.nprolog'), 'utf8')
+  const text = fs.readFileSync(path.join(__dirname, '../../examples/minesweeper.infera'), 'utf8')
   const { notify, request } = await client(t, '/missing-infera', { checkOnSave: false, checkOnChange: false })
   notify('textDocument/didOpen', { textDocument: { uri, languageId: 'infera', version: 1, text } })
   const response = await request('textDocument/semanticTokens/full', { textDocument: { uri } })
@@ -100,8 +100,8 @@ test('semantic tokens classify the Minesweeper CLP goals as operators, not comme
 test('unsafe and dynamic semantic tokens resolve imports and update from open buffers and module maps', async t => {
   const { root, uri } = fixture(t)
   const { analyzeDocument, TM } = require('../server/analysis')
-  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
-  const other = path.join(root, 'other.nprolog')
+  const lib = path.join(root, 'lib.infera'), libUri = pathToFileURL(lib).href
+  const other = path.join(root, 'other.infera')
   const conf = path.join(root, 'neoprolog.conf')
   fs.writeFileSync(lib, 'p : unsafe dynamic (int: <=).\np 1.\np 1 2.\n')
   fs.writeFileSync(other, 'p 1.\n')
@@ -222,7 +222,7 @@ function countingChecker(root, diagnostics = [], markSnapshots = false) {
 
 test('unchanged content saves and watcher events reuse checks; edits leave unrelated files alone', async t => {
   const { root, file, uri } = fixture(t)
-  const other = path.join(root, 'other.nprolog'), otherUri = pathToFileURL(other).href
+  const other = path.join(root, 'other.infera'), otherUri = pathToFileURL(other).href
   const { executable, calls } = countingChecker(root)
   const { notify } = await client(t, executable)
   for (const [f, u, text] of [[file, uri, 'main.\n'], [other, otherUri, 'other.\n']]) {
@@ -246,9 +246,9 @@ test('unchanged content saves and watcher events reuse checks; edits leave unrel
 
 test('only transitive importers recheck and receive relevant unsaved snapshots', async t => {
   const { root, file, uri } = fixture(t)
-  const lib = path.join(root, 'lib.nprolog'), leaf = path.join(root, 'leaf.nprolog')
-  const leafUri = pathToFileURL(leaf).href, other = path.join(root, 'other.nprolog'), otherUri = pathToFileURL(other).href
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.nprolog\nleaf#test leaf.nprolog\n')
+  const lib = path.join(root, 'lib.infera'), leaf = path.join(root, 'leaf.infera')
+  const leafUri = pathToFileURL(leaf).href, other = path.join(root, 'other.infera'), otherUri = pathToFileURL(other).href
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.infera\nleaf#test leaf.infera\n')
   fs.writeFileSync(lib, '<- import "leaf#test".\nlib.\n')
   fs.writeFileSync(leaf, 'leaf.\n')
   const completed = { file, code: 'test-importer-check-completed', severity: 'warning', message: 'checked snapshot',
@@ -286,9 +286,9 @@ test('only transitive importers recheck and receive relevant unsaved snapshots',
 
 test('missing disk imports and configuration changes invalidate cached checks', async t => {
   const { root, file, uri } = fixture(t)
-  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
+  const lib = path.join(root, 'lib.infera'), libUri = pathToFileURL(lib).href
   const conf = path.join(root, 'neoprolog.conf'), confUri = pathToFileURL(conf).href
-  fs.writeFileSync(conf, 'lib#test lib.nprolog\n')
+  fs.writeFileSync(conf, 'lib#test lib.infera\n')
   // Start with the import present: a check whose inputs match an earlier
   // snapshot may legitimately reuse that cached result, so the missing-file
   // snapshot below must be new to the server rather than a return to the first.
@@ -302,7 +302,7 @@ test('missing disk imports and configuration changes invalidate cached checks', 
   fs.unlinkSync(lib)
   notify('workspace/didChangeWatchedFiles', { changes: [{ uri: libUri, type: 3 }] })
   await until(() => calls(file).length === 3)
-  fs.writeFileSync(conf, 'lib#test elsewhere.nprolog\n')
+  fs.writeFileSync(conf, 'lib#test elsewhere.infera\n')
   notify('workspace/didChangeWatchedFiles', { changes: [{ uri: confUri, type: 2 }] })
   await until(() => calls(file).length === 4)
 })
@@ -338,9 +338,9 @@ test('save-only checks still run after an edit queued with live checking disable
 
 test('an in-flight importer cannot publish results for an older dependency buffer', async t => {
   const { root, file, uri } = fixture(t)
-  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
+  const lib = path.join(root, 'lib.infera'), libUri = pathToFileURL(lib).href
   fs.writeFileSync(lib, 'old.\n')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.nprolog\n')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.infera\n')
   const executable = path.join(root, 'delayed-import-checker'), marker = path.join(root, 'importer-started')
   const row = { file, code: 'stale-dependency', severity: 'warning', message: 'old dependency',
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }
@@ -386,14 +386,14 @@ test('nested module navigation uses the same nearest config and relative paths a
   const { root } = fixture(t)
   const wrong = path.join(root, 'wrong'), project = path.join(root, 'project'), nested = path.join(project, 'nested')
   fs.mkdirSync(wrong); fs.mkdirSync(nested, { recursive: true })
-  fs.writeFileSync(path.join(wrong, 'lib.nprolog'), 'wrong.\n')
-  fs.writeFileSync(path.join(wrong, 'neoprolog.conf'), 'lib#test lib.nprolog\n')
-  fs.writeFileSync(path.join(project, 'lib.nprolog'), 'also_wrong.\n')
-  fs.writeFileSync(path.join(project, 'neoprolog.conf'), 'lib#test lib.nprolog\n')
-  const lib = path.join(nested, 'lib.nprolog')
+  fs.writeFileSync(path.join(wrong, 'lib.infera'), 'wrong.\n')
+  fs.writeFileSync(path.join(wrong, 'neoprolog.conf'), 'lib#test lib.infera\n')
+  fs.writeFileSync(path.join(project, 'lib.infera'), 'also_wrong.\n')
+  fs.writeFileSync(path.join(project, 'neoprolog.conf'), 'lib#test lib.infera\n')
+  const lib = path.join(nested, 'lib.infera')
   fs.writeFileSync(lib, 'greet.\n')
-  fs.writeFileSync(path.join(nested, 'infera.conf'), 'lib#test\tlib.nprolog\n')
-  const file = path.join(nested, 'main.nprolog'), uri = pathToFileURL(file).href
+  fs.writeFileSync(path.join(nested, 'infera.conf'), 'lib#test\tlib.infera\n')
+  const file = path.join(nested, 'main.infera'), uri = pathToFileURL(file).href
   const text = '<- import "lib#test".\nmain <- lib:greet.\n'
   const { notify, request, messages } = await client(t, process.env.INFERA_BIN, {}, [wrong, project])
   notify('textDocument/didOpen', { textDocument: { uri, languageId: 'infera', version: 1, text } })
@@ -585,13 +585,13 @@ test('shipped Minesweeper, IO and registered facts examples have current compile
   fs.mkdirSync(path.join(root, 'examples'))
   fs.copyFileSync(path.join(repository, 'infera.conf'), path.join(root, 'infera.conf'))
   for (const name of ['minesweeper', 'io', 'facts', 'facts2']) {
-    fs.copyFileSync(path.join(repository, 'examples', `${name}.nprolog`), path.join(root, 'examples', `${name}.nprolog`))
+    fs.copyFileSync(path.join(repository, 'examples', `${name}.infera`), path.join(root, 'examples', `${name}.infera`))
   }
   // A developer's ignored examples/neoprolog.conf may contain different
   // registrations. Exercise the tracked example map in a clean checkout.
   const { notify, request, messages } = await client(t, process.env.INFERA_BIN, {}, root)
   for (const name of ['minesweeper', 'io', 'facts2']) {
-    const file = path.join(root, 'examples', `${name}.nprolog`), uri = pathToFileURL(file).href
+    const file = path.join(root, 'examples', `${name}.infera`), uri = pathToFileURL(file).href
     const text = fs.readFileSync(file, 'utf8')
     const checked = spawnSync(process.env.INFERA_BIN, ['check', '--json', '--stdin', file],
       { cwd: root, input: text, encoding: 'utf8' })
@@ -612,7 +612,7 @@ test('shipped Minesweeper, IO and registered facts examples have current compile
       const lines = text.split('\n'), line = lines.findIndex(source => source.includes('facts:factorial'))
       const definition = await request('textDocument/definition', { textDocument: { uri },
         position: { line, character: lines[line].indexOf('factorial') } })
-      assert.equal(definition.result[0].uri, pathToFileURL(path.join(root, 'examples/facts.nprolog')).href)
+      assert.equal(definition.result[0].uri, pathToFileURL(path.join(root, 'examples/facts.infera')).href)
     }
     notify('textDocument/didClose', { textDocument: { uri } })
   }
@@ -622,8 +622,8 @@ test('an unregistered facts key remains a compiler error even when the module fi
   skip: !process.env.INFERA_BIN, timeout: 20000
 }, async t => {
   const { root, file, uri } = fixture(t)
-  fs.writeFileSync(path.join(root, 'facts.nprolog'), 'factorial 0 1.\n')
-  fs.writeFileSync(path.join(root, 'infera.conf'), 'facts#current facts.nprolog\n')
+  fs.writeFileSync(path.join(root, 'facts.infera'), 'factorial 0 1.\n')
+  fs.writeFileSync(path.join(root, 'infera.conf'), 'facts#current facts.infera\n')
   const text = '<- import "facts#stale".\n> facts:factorial 0 R?\n'
   const checked = spawnSync(process.env.INFERA_BIN, ['check', '--json', '--stdin', file],
     { cwd: root, input: text, encoding: 'utf8' })
@@ -641,7 +641,7 @@ test('unsaved imports update diagnostics in every affected open buffer', {
   skip: !process.env.INFERA_BIN, timeout: 20000
 }, async t => {
   const { root, file, uri } = fixture(t)
-  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
+  const lib = path.join(root, 'lib.infera'), libUri = pathToFileURL(lib).href
   fs.writeFileSync(lib, 'greet.\n')
   fs.writeFileSync(path.join(root, 'neoprolog.conf'), `lib#test ${lib}\n`)
   const text = '<- import "lib#test".\nmain <- lib:greet.\n'
@@ -725,7 +725,7 @@ test('compiler recursion warnings offer applicable marker edits through the prot
   assert.ok(!response.error, JSON.stringify(response.error))
   const edit = response.result.find(a => a.title === 'Mark loop unsafe').edit.changes[uri][0]
   assert.equal(edit.range.start.line, 0)
-  const checked = spawnSync(process.env.INFERA_BIN, ['check', '--json', '--stdin', path.join(os.tmpdir(), 'recursion-fixed.nprolog')],
+  const checked = spawnSync(process.env.INFERA_BIN, ['check', '--json', '--stdin', path.join(os.tmpdir(), 'recursion-fixed.infera')],
     { input: edit.newText + text, encoding: 'utf8' })
   assert.equal(checked.status, 0, checked.stderr)
   assert.ok(!JSON.parse(checked.stdout).diagnostics.some(d => d.code === 'partial-recursion'))
@@ -733,9 +733,9 @@ test('compiler recursion warnings offer applicable marker edits through the prot
 
 test('definition is the first clause of the called arity, and its clauses can be listed', async t => {
   const { root, file, uri } = fixture(t)
-  const lib = path.join(root, 'lib.nprolog'), libUri = pathToFileURL(lib).href
+  const lib = path.join(root, 'lib.infera'), libUri = pathToFileURL(lib).href
   fs.writeFileSync(lib, 'greet : unsafe.\ngreet a.\ngreet b.\n')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.nprolog\n')
+  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.infera\n')
   const text = '<- import "lib#test".\n'
     + 'p : nondet (int: =>).\nstore : dynamic.\n' // 1, 2
     + 'p 1 2.\np 1.\np X <-\n  q X.\nq 2.\np 3.\n' // 3 to 8

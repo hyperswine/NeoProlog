@@ -103,7 +103,7 @@ def run(cmd, stdin, cwd, timeout):
 
 
 def infera(binary, dirpath, name, clauses, goal, runs):
-    path = Path(dirpath) / (name + ".nprolog")
+    path = Path(dirpath) / (name + ".infera")
     path.write_text(INFERA_COMMON + clauses + "\nbench R <- " + goal + ".\n> bench R?\n")
     samples, answer = [], None
     for _ in range(runs + 1):

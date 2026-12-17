@@ -16,7 +16,7 @@
 #   "literal"   wr Term   nl   sp   seq List   fmt "~w ~d ~s ~a ~n" Args
 #   padl Term Width   padr Term Width
 #
-# Run from the repository root:  infera examples/io.nprolog
+# Run from the repository root:  infera examples/io.infera
 
 # ─── Writing: a report is a grammar for its own text ─────────────────────────
 

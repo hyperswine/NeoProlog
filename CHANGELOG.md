@@ -1,0 +1,26 @@
+# Changelog for Infera
+
+Releases before 3.0 are described on
+[GitHub](https://github.com/hyperswine/NeoProlog/releases).
+
+## 3.0.0 - unreleased
+
+3.0 freezes the language and the command line. The whole plan is in
+[docs/2026-12-17-V3-PLAN.md](docs/2026-12-17-V3-PLAN.md).
+
+### Migrating from 2.x
+
+| 2.x | 3.0 |
+| --- | --- |
+| `foo.nprolog` | `foo.infera`; 3.x still reads the old name, with a warning |
+
+### Changed
+
+- **Licence: MIT**, was GPL-3.0-only.
+- **Source files end in `.infera`.** `infera check` reports `old-extension` once
+  for each `.nprolog` file, and commands that run a file warn on stderr.
+
+### Removed
+
+- The Homebrew formula in this repository. The maintained one is in
+  [hyperswine/homebrew-tap](https://github.com/hyperswine/homebrew-tap).

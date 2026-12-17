@@ -48,12 +48,12 @@ class Runner:
         return result.stdout
 
     def query(self, name, goal):
-        source = (ROOT / "examples" / (name + ".nprolog")).read_text()
+        source = (ROOT / "examples" / (name + ".infera")).read_text()
         # These examples deliberately put all demonstrations after all clauses.
         # Splitting at the first entry removes multiline queries as one block.
         require("\n> " in source, "missing demo boundary: " + name)
         program = source.split("\n> ", 1)[0]
-        path = self.directory / (name + ".nprolog")
+        path = self.directory / (name + ".infera")
         path.write_text(program + "\nexample_probe Result <- " + goal + ".\n> example_probe Result?\n")
         stdout = self.run(path)
         matches = re.findall(r"^Result = (.+)$", stdout, re.M)
@@ -427,7 +427,7 @@ def main():
     args = parser.parse_args()
     binary = args.binary.resolve()
     diagnostics = subprocess.run([str(binary), "check", "--json",
-                                  *(str(ROOT / "examples" / (name + ".nprolog")) for name in EXAMPLES),
+                                  *(str(ROOT / "examples" / (name + ".infera")) for name in EXAMPLES),
                                   "+RTS", "-N1", "-RTS"], capture_output=True, text=True, timeout=30, cwd=ROOT)
     require(diagnostics.returncode == 0, diagnostics.stdout + diagnostics.stderr)
     require(all(d["severity"] == "information" for d in json.loads(diagnostics.stdout)["diagnostics"]),
@@ -438,7 +438,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="infera-examples-") as directory:
             runner = Runner(binary, Path(directory), {**os.environ, "INFERA_JIT": jit, "INFERA_CORE_STREAM": stream})
             for name in EXAMPLES:
-                output = runner.run(ROOT / "examples" / (name + ".nprolog"))
+                output = runner.run(ROOT / "examples" / (name + ".infera"))
                 require(name in {"stlc", "dpll"} or "\nfalse." not in output, "demonstration failed: " + name)
             for check in (check_general_examples, check_regex, check_meta, check_sudoku, check_river, check_jobs, check_routes, check_packing,
                           check_cryptarithmetic, check_magic_square, check_knight_tour,

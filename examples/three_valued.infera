@@ -1,6 +1,6 @@
 # How the three truth values combine.
 #
-# `win_game.nprolog` shows where an undefined answer comes from. This file
+# `win_game.infera` shows where an undefined answer comes from. This file
 # shows what happens to one afterwards: through a rule, a conjunction, a
 # disjunction, a negation and a collection.
 

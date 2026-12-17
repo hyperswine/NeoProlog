@@ -25,7 +25,7 @@ bench N R <- fill N, findall X (fact X) L, sum L 0 R.
 
 def run(n):
     with tempfile.TemporaryDirectory(prefix="infera-assert-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> bench %d R?\n" % n)
         start = time.perf_counter()
         result = subprocess.run([binary, str(target)], cwd=tmp, stdin=subprocess.DEVNULL,

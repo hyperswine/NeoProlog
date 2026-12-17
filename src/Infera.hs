@@ -47,11 +47,11 @@ main = do
   args <- getArgs
   case args of
     ["--version"] -> putStrLn ("infera " ++ showVersion version)
-    ("run" : file : argv) -> runProgram file argv
+    ("run" : file : argv) -> warnOldExtension file >> runProgram file argv
     ["run"] -> hPutStrLn stderr "Usage: infera run FILE [ARGS...]" >> exitFailure
     ("reg" : paths) -> mapM_ registerModule paths
-    ["--trace", file] -> runTraceFile file Nothing
-    ["--trace", file, query] -> runTraceFile file (Just query)
+    ["--trace", file] -> warnOldExtension file >> runTraceFile file Nothing
+    ["--trace", file, query] -> warnOldExtension file >> runTraceFile file (Just query)
     ("--trace" : _) -> hPutStrLn stderr "Usage: infera --trace FILE [\"query?\"]" >> exitFailure
     ("check" : "--json" : "--stdin" : path : buffers) -> checkBuffer True path buffers
     ("check" : "--stdin" : path : buffers) -> checkBuffer False path buffers
@@ -59,7 +59,14 @@ main = do
     ["check", "--stdin"] -> checkUsage
     ("check" : "--json" : paths) -> checkFiles True paths
     ("check" : paths) -> checkFiles False paths
-    _ -> runRepl
+    _ -> mapM_ warnOldExtension (take 1 args) >> runRepl
+
+-- | 'check' reports this as a diagnostic; the commands that run a file say
+-- it on stderr, so a program's output is unchanged.
+warnOldExtension :: FilePath -> IO ()
+warnOldExtension file
+  | hasOldExtension file = hPutStrLn stderr (file ++ ": warning: " ++ oldExtensionMessage)
+  | otherwise = pure ()
 
 -- | @infera check FILE...@: load each file (resolving imports and running the
 -- checks) and report located diagnostics. Exits non-zero on errors.

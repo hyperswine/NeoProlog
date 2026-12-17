@@ -53,7 +53,7 @@ def answers(jit):
     with tempfile.TemporaryDirectory(prefix="infera-jit-depth-") as tmp:
         out = []
         for query, _ in QUERIES:
-            target = Path(tmp) / "main.nprolog"
+            target = Path(tmp) / "main.infera"
             target.write_text(PROGRAM + "> " + query + "\n")
             result = subprocess.run([binary, str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, timeout=600)

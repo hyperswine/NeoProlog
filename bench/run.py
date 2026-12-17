@@ -145,7 +145,7 @@ def validate(case, stdout, stderr):
 
 
 def sample(case, engine, binary, args, directory, source, goal):
-    suffix = ".nprolog" if engine == "infera" else ".pl"
+    suffix = ".infera" if engine == "infera" else ".pl"
     path = Path(directory) / (case + suffix)
     if engine == "infera":
         path.write_text(source + "\n> " + goal + "?\n", encoding="utf-8")
@@ -187,7 +187,7 @@ def main(argv=None):
         parser.error("--runs must be positive")
     try:
         engines = selected_engines(args)
-        sources = {"infera": (BENCH / "bench.nprolog").read_text(encoding="utf-8"),
+        sources = {"infera": (BENCH / "bench.infera").read_text(encoding="utf-8"),
                    "prolog": (BENCH / "bench.pl").read_text(encoding="utf-8")}
     except (BenchmarkError, OSError) as error:
         parser.exit(1, "benchmark: " + str(error) + "\n")

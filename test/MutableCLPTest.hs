@@ -466,7 +466,7 @@ prop_native_small_minefields = withTests 50 . property $ do
   bombs <- forAll (Gen.int (Range.linear 0 (width * height)))
   cap <- forAll (Gen.int (Range.linear 0 4))
   seed <- forAll (Gen.int (Range.linear (-50) 50))
-  program <- loadExample "examples/minesweeper.nprolog"
+  program <- loadExample "examples/minesweeper.infera"
   let arguments = unwords (map show [width, height, bombs]) ++ " [window 2 2 " ++ show cap ++ "]"
       model = sort [rows | cells <- sequence (replicate (width * height) [0, 1]),
         sum cells == toInteger bombs, let rows = chunks width cells,
@@ -480,7 +480,7 @@ prop_native_small_minefields = withTests 50 . property $ do
 
 prop_native_large_minefields :: Property
 prop_native_large_minefields = withTests 1 . property $ do
-  program <- loadExample "examples/minesweeper.nprolog"
+  program <- loadExample "examples/minesweeper.infera"
   forM_ [("once (minefield 16 16 50 [window 2 2 2] Grid)?", 16, 16, [(2, 2, 2)]),
     ("once (minefield_seed 10 10 50 [window 2 2 2] 42 Grid)?", 10, 10, [(2, 2, 2)]),
     ("once (minefield_seed 8 6 12 [window 2 2 2, window 3 3 3] -42 Grid)?", 8, 6, [(2, 2, 2), (3, 3, 3)])] $
@@ -533,7 +533,7 @@ validPlacement wired lo hi ps = not (null ps) && onTop && all part ps &&
 
 prop_native_breadboard :: Property
 prop_native_breadboard = withTests 1 . property $ do
-  program <- loadExample "examples/breadboard.nprolog"
+  program <- loadExample "examples/breadboard.infera"
   let standard name jumpers = ("comps " ++ name ++ " Cs, nets Cs Ns, best Cs Ns Wired P Cost?", 7, 11, jumpers)
       wide = ("Cs = [c p0 r \"1k\" n0 n1 1 1, c p1 r \"1k\" n2 n3 2 2, " ++
         "c p2 r \"1k\" n4 n5 3 3], Wired = [], solve_min Cs Wired 1 16 P Cost?", 1, 16, 0)
@@ -561,7 +561,7 @@ prop_native_breadboard = withTests 1 . property $ do
 
 prop_native_rollback_and_retention :: Property
 prop_native_rollback_and_retention = withTests 1 . property $ do
-  loaded <- evalIO (loadFile "test/core/parity-mutable-clp.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-mutable-clp.infera")
   (program, queries) <- evalEither loaded
   forM_ queries $ \query -> do
     annotateShow (queryGoals query)

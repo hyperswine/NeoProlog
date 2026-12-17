@@ -15,7 +15,7 @@
 #   plan Start Goal Moves      a shortest plan, by breadth-first search
 #   reachable Start State      every state the arm can produce from Start
 #
-# Run from the repository root:  infera examples/blocks.nprolog
+# Run from the repository root:  infera examples/blocks.infera
 
 # ── Moves ────────────────────────────────────────────────────────────────────
 

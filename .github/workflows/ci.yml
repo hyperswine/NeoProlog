@@ -106,7 +106,7 @@ jobs:
       # The suite runs the clause instruction stream by default; this leg runs
       # the tree interpreter, which stays the specification, over the parity
       # corpus so a divergence between the two cannot reach a release.
-      - run: '"$(cabal list-bin bench:core-engine --enable-optimization=2)" parity test/core/*.nprolog'
+      - run: '"$(cabal list-bin bench:core-engine --enable-optimization=2)" parity test/core/*.infera'
         env:
           INFERA_CORE_STREAM: '0'
       - run: npm ci

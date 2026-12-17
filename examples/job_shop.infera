@@ -1,7 +1,7 @@
 # Three workshop jobs, each with two operations on the cutter and drill.
 # No machine can run two operations at once; each job respects its precedence.
 # Minimize makespan (the time when every job is finished).
-# Run: infera examples/job_shop.nprolog
+# Run: infera examples/job_shop.infera
 #
 # Times are integer ticks and intervals are half-open [Start,Start+Duration),
 # so one operation may start exactly when another finishes.

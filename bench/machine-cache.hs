@@ -126,7 +126,7 @@ fixture workload = case workload of
   ControlsNot -> controlFixture "not (N < 0), Next is Acc + N"
   ControlsIf -> controlFixture "(N > 150 -> Next is Acc + N ; Next is Acc + N)"
   Minefield -> do
-    source <- readFile "examples/minesweeper.nprolog"
+    source <- readFile "examples/minesweeper.infera"
     pure (source, "once (minefield 16 16 50 [window 2 2 2] Result)?", BinaryGrid 16 50)
   CoreNrev -> coreFixture "once (bench_nrev 3000, range 1 30 L, nrev L Result)?" ReverseThirty
   CoreLoop -> coreFixture "once (loop 90000, Result = 90000)?" (ExactInteger 90000)
@@ -139,7 +139,7 @@ fixture workload = case workload of
         "loop N Acc Result <- N > 0, " ++ body ++ ", M is N - 1, loop M Next Result."
       ], "loop 300 0 Result?", ExactInteger 45150)
     coreFixture query model = do
-      source <- readFile "bench/bench.nprolog"
+      source <- readFile "bench/bench.infera"
       pure (source, query, model)
 
 hasOpaqueControl :: Workload -> Bool

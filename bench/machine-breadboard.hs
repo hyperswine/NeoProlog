@@ -207,7 +207,7 @@ main :: IO ()
 main = do
   arguments <- getArgs
   Options batch selectedEngine selectedCase <- either (fail . (++ "\n" ++ usage)) pure (parseOptions arguments)
-  source <- readFile "examples/breadboard.nprolog"
+  source <- readFile "examples/breadboard.infera"
   items <- either fail pure (parseFile source)
   program <- either fail pure (buildChecked [item | item <- items, case item of TLQuery _ -> False; _ -> True])
   -- Force the parsed/checked program before the first timed execution.
@@ -219,7 +219,7 @@ main = do
         "src/Infera/Engine/Contracts.hs", "src/Infera/CLP.hs",
         "src/Infera/Syntax.hs", "src/Infera/Unify.hs", "src/Infera/Arith.hs", "src/Infera/Program.hs",
         "src/Infera/Infer.hs", "src/Infera/Purity.hs", "src/Infera/Diagnostic.hs",
-        "examples/breadboard.nprolog", "bench/machine-breadboard.hs"]
+        "examples/breadboard.infera", "bench/machine-breadboard.hs"]
   sources <- mapM (\path -> readFile path >>= \contents -> pure (path, contents)) sourcePaths
   putStrLn ("# source-fingerprint=" ++ show (fingerprintString (concatMap (\(path, contents) -> path ++ "\n" ++ contents) sources)))
   putStrLn ("# compiler=" ++ compilerName ++ "-" ++ showVersion compilerVersion ++ " platform=" ++ arch ++ "-" ++ os)

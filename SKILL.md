@@ -2,9 +2,9 @@
 name: infera
 description: >-
   Write, run, check, debug and extend Infera, the Prolog-inspired logic language
-  implemented in Haskell in the NeoProlog repository (files `.nprolog` or `.infera`,
+  implemented in Haskell in the NeoProlog repository (files `.infera` or `.infera`,
   binary `infera`). Use when the user mentions Infera or NeoProlog, when a
-  `.nprolog` file or `infera.conf`/`neoprolog.conf` is present, or when changing
+  `.infera` file or `infera.conf`/`neoprolog.conf` is present, or when changing
   the Infera parser, analyses, engine, JIT, CLP(Z) solver, standard modules or
   language server in this repository. Do NOT use for ISO Prolog, SWI-Prolog or
   Scryer programs (`.pl`, `:-` syntax), for Datalog engines other than Infera, or
@@ -27,12 +27,12 @@ checkout when in doubt. There is no `--help`: an unknown flag is treated as a fi
 
 ## Commands
 ```sh
-infera FILE.nprolog              # load, run inline queries, then REPL (add </dev/null in scripts)
+infera FILE.infera              # load, run inline queries, then REPL (add </dev/null in scripts)
 infera check FILES...            # diagnostics only, runs nothing; exit 1 on errors, 0 on warnings
 infera check --json FILES...     # {diagnostics, predicates}; --json --stdin PATH reads a buffer
-infera run FILE.nprolog ARGS...  # call `main Args`; inline queries are not run
+infera run FILE.infera ARGS...  # call `main Args`; inline queries are not run
 infera --trace FILE "query?"     # Call/Exit/Redo/Fail events on stderr
-infera reg FILE.nprolog          # register a module in ./neoprolog.conf
+infera reg FILE.infera          # register a module in ./neoprolog.conf
 infera FILE +RTS -M4g -RTS       # cap memory; default cap is 3/4 of physical RAM
 ```
 
@@ -132,7 +132,7 @@ apart Q [R | Rs] D <- Q #!= R, Q #!= R + D, R #!= Q + D, E is D + 1, apart Q Rs 
 > [X, Y] in 0..10, X + Y #>= 7, Cost #= 2 * X + Y, labeling [min Cost] [X, Y]?   # X = 0, Y = 7
 ```
 
-Parsing and reporting with grammars, effects only in `main` (`infera run total.nprolog scores.txt`, lines such as `ann 3`):
+Parsing and reporting with grammars, effects only in `main` (`infera run total.infera scores.txt`, lines such as `ann 3`):
 
 ```prolog
 <- import "std/dcg".
@@ -178,7 +178,7 @@ It passes `check` with `partial-recursion` warnings on `rows`, `report`, `whole`
   literal. In `infera FILE` mode, `read_file` and `phrase_from_file` preload literal paths; runtime paths need effect
   grammars.
 
-Sockets/stdin examples: [wc](examples/wc.nprolog), [http_hello](examples/http_hello.nprolog), [chat](examples/chat.nprolog)
+Sockets/stdin examples: [wc](examples/wc.infera), [http_hello](examples/http_hello.infera), [chat](examples/chat.infera)
 (only `wc` was run while writing this file).
 
 ## Standard modules
@@ -193,7 +193,7 @@ so name a predicate. Coroutines: `dif`, `freeze`, `when`. `std/verify`: `verify_
 X Why`, `empty_domain`.
 
 ## Modules
-`infera reg mymod.nprolog` prints `mymod#<sha1>` and records it in `./neoprolog.conf`. Use `<- import "mymod#<sha1>".` and
+`infera reg mymod.infera` prints `mymod#<sha1>` and records it in `./neoprolog.conf`. Use `<- import "mymod#<sha1>".` and
 call `mymod:greet X Y`. The key comes from the absolute path, so it changes when a file moves. `neoprolog.conf` shadows
 `infera.conf` (not merged).
 
@@ -231,7 +231,7 @@ VS Code extension and language server in [lsp/](lsp): all diagnostics come from 
 
 ## Development
 GHC 9.8.2 and cabal. Layout: `src/Infera/Syntax.hs` (parser), `Infer.hs`, `Termination.hs`, `Purity.hs`, `Diagnostic.hs`,
-`Core/` (engine, `Core/Jit*`), `Machine/` (earlier engine), `CLP*.hs`, `Effects.hs`/`Runtime.hs` (IO), `std/*.nprolog`
+`Core/` (engine, `Core/Jit*`), `Machine/` (earlier engine), `CLP*.hs`, `Effects.hs`/`Runtime.hs` (IO), `std/*.infera`
 (embedded at build time).
 
 ```sh

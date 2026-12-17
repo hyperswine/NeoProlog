@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────
-#  mathexpr.nprolog — let-binding math expression evaluator
+#  mathexpr.infera — let-binding math expression evaluator
 #
 #  Syntax:
 #    run [Stmt, ..., ReturnExpr] R

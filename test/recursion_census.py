@@ -13,7 +13,7 @@ def main():
     parser.add_argument('binary', type=Path)
     args = parser.parse_args()
     binary = str(args.binary.resolve())
-    files = sorted(ROOT.glob('std/*.nprolog')) + sorted(ROOT.glob('examples/*.nprolog'))
+    files = sorted(ROOT.glob('std/*.infera')) + sorted(ROOT.glob('examples/*.infera'))
     count = 0
     for path in files:
         result = subprocess.run([binary, 'check', '--json', str(path), '+RTS', '-N1', '-RTS'],
@@ -24,7 +24,7 @@ def main():
         # census gates recursion acknowledgements, not those teaching fixtures.
         assert result.returncode in (0, 1), (path, result.stderr)
         errors = [d for d in report['diagnostics'] if d['severity'] == 'error']
-        assert not errors or (path.name == 'v2_decls.nprolog'
+        assert not errors or (path.name == 'v2_decls.infera'
                               and all(d['code'] == 'call-sort-mismatch' for d in errors)), (path, errors)
         assert not failures, (path, failures)
         count += len(report['predicates'])

@@ -19,7 +19,7 @@
 #   queens_clp N Qs     post the rules as CLP(Z) constraints, then label;
 #                       propagation removes attacked squares before each choice
 #
-# Run from the repository root:  infera examples/queens.nprolog
+# Run from the repository root:  infera examples/queens.infera
 
 # Tabling is on by default for recursive predicates such as `place`, and a
 # tabled call computes all of its answers before returning the first.  These

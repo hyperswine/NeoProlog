@@ -1,7 +1,7 @@
 # Infera for VS Code
 
 Language support for [Infera v2](https://github.com/hyperswine/NeoProlog)
-(`.nprolog`, `.infera`).
+(`.infera`, and the older `.nprolog`).
 
 - Syntax highlighting (TextMate grammar plus semantic tokens: clause heads,
   declarations, sorts, modes, module namespaces, queries). Declared `unsafe`
@@ -82,7 +82,7 @@ with the executable used by the editor:
 cabal build exe:infera --offline --enable-optimization=2
 cabal list-bin exe:infera --enable-optimization=2
 # Set infera.executable to the absolute path printed above, then reload VS Code.
-infera check --json examples/minesweeper.nprolog examples/io.nprolog
+infera check --json examples/minesweeper.infera examples/io.infera
 ```
 
 Use the printed executable path for the last command too if `infera` on PATH
@@ -98,7 +98,7 @@ use the same working directory as the checker. An unrelated workspace folder
 cannot override a document's nearer configuration.
 
 The repository's `infera.conf` registers the exact key used by
-`examples/facts2.nprolog`, with a relative path to `examples/facts.nprolog`.
+`examples/facts2.infera`, with a relative path to `examples/facts.infera`.
 If a local `neoprolog.conf` exists, it takes precedence and must include that
 mapping. A nearer map such as `examples/neoprolog.conf` also shadows the root
 map. A missing registration key remains an import error. For other modules,

@@ -143,7 +143,7 @@ prop_scalar_decisions = withTests 1 . property $ do
 
 prop_fixture :: Property
 prop_fixture = withTests 1 . property $ do
-  loaded <- evalIO (loadFile "test/core/parity-decisions.nprolog")
+  loaded <- evalIO (loadFile "test/core/parity-decisions.infera")
   case loaded of
     Left err -> annotate err >> failure
     Right (program, queries) -> do

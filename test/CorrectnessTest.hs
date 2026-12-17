@@ -161,7 +161,7 @@ prop_parser_arbitrary_input = generated $ do
   -- binding a lazy length would not detect parser exceptions.
   _ <- evalIO $ evaluate $ length (show (parseTerm source))
     + length (show (parseFile source))
-    + length (show (parseLocatedFile "buffer.nprolog" source))
+    + length (show (parseLocatedFile "buffer.infera" source))
   success
 
 -- ---------------------------------------------------------------------------
@@ -410,7 +410,7 @@ prop_indexing_model = generated $ do
 -- ---------------------------------------------------------------------------
 
 located :: String -> PropertyT IO [LocatedTopLevel]
-located source = case parseLocatedFile "buffer.nprolog" source of
+located source = case parseLocatedFile "buffer.infera" source of
   Left err -> annotateShow err >> failure
   Right items -> pure items
 
@@ -430,7 +430,7 @@ prop_diagnostic_locations = generated $ do
       source = prefix ++ item ++ " # trailing 😀\n\t"
       (line, col) = utf16Position prefix
       (endLine, endCol) = utf16Position (prefix ++ item)
-      expected = SourceSpan "buffer.nprolog" line col endLine endCol
+      expected = SourceSpan "buffer.infera" line col endLine endCol
   items <- located source
   map locatedSpan items === [expected]
   map locatedItem items === either (const []) id (parseFile source)

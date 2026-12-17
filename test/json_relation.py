@@ -33,7 +33,7 @@ def main():
     ap.add_argument('binary', type=Path)
     args = ap.parse_args()
     binary = args.binary.resolve()
-    source = (ROOT / 'examples/json_relation.nprolog').read_text().split('\n> ', 1)[0]
+    source = (ROOT / 'examples/json_relation.infera').read_text().split('\n> ', 1)[0]
     values = [None, True, False, 0, -17, 123456789012345678901234567890,
               1.25, -0.125, '', 'quote " slash / backslash \\', 'line\n\t\b\f\r',
               ''.join(map(chr,range(32))), 'λ🙂', [], {}, [1,True,None,'x'],
@@ -82,7 +82,7 @@ def main():
     for jit,stream in [('0','0'),('0','1'),('1','0'),('1','1')]:
         env={**os.environ,'INFERA_JIT':jit,'INFERA_CORE_STREAM':stream}
         with tempfile.TemporaryDirectory(prefix='infera-json-relation-') as d:
-            file=Path(d)/'demo.nprolog'; file.write_text(program)
+            file=Path(d)/'demo.infera'; file.write_text(program)
             result=subprocess.run([str(binary),str(file)],input=':quit\n',text=True,
                                   capture_output=True,cwd=d,env=env,timeout=30)
             assert result.returncode==0, result

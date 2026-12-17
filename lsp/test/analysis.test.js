@@ -117,7 +117,7 @@ test('builtins, CLP goals and queries retain editor symbols', () => {
 
 test('the shipped examples retain definitions or standard imports', () => {
   const dir = path.join(__dirname, '..', '..', 'examples')
-  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.nprolog'))) {
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.infera'))) {
     const a = analyzeDocument(fs.readFileSync(path.join(dir, f), 'utf8'))
     assert.ok(a.predicateDefs.size > 0 || a.imports.some(i => i.modId.startsWith('std/')), f)
     assert.ok(!Object.hasOwn(a, 'diagnostics'))

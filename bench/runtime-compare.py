@@ -214,7 +214,7 @@ def main(argv=None):
         binary_hashes = {engine: hashlib.sha256(Path(path).read_bytes()).hexdigest()
                          for engine, path in binaries.items()}
         paths = [ROOT / "bench" / name for name in
-                 ("bench.pl", "bench.nprolog", "runtime-compare.pl", "machine-cache.hs", "runtime-compare.py")]
+                 ("bench.pl", "bench.infera", "runtime-compare.pl", "machine-cache.hs", "runtime-compare.py")]
         sources = {str(path.relative_to(ROOT)): path.read_bytes() for path in paths}
         hashes = {path: hashlib.sha256(contents).hexdigest() for path, contents in sources.items()}
         source = sources["bench/bench.pl"].decode() + "\n" + sources["bench/runtime-compare.pl"].decode()

@@ -35,7 +35,7 @@ dup N X <- N > 0, N1 is N - 1, dup N1 X.
 
 def run(source, query, jit, timeout=120):
     with tempfile.TemporaryDirectory(prefix="infera-autotable-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(source + "> " + query + "\n")
         start = time.perf_counter()
         result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
@@ -48,7 +48,7 @@ def run(source, query, jit, timeout=120):
 
 def tabled(source, name):
     with tempfile.TemporaryDirectory(prefix="infera-autotable-") as tmp:
-        target = Path(tmp) / "main.nprolog"
+        target = Path(tmp) / "main.infera"
         target.write_text(source)
         result = subprocess.run([binary, str(target)], cwd=tmp, input=":sig %s\n" % name,
                                 capture_output=True, text=True, timeout=60)
@@ -135,7 +135,7 @@ for jit in ("1", "0"):
     print("autotable generators jit=%s ok" % jit)
 
 with tempfile.TemporaryDirectory(prefix="infera-autotable-") as tmp:
-    target = Path(tmp) / "main.nprolog"
+    target = Path(tmp) / "main.infera"
     target.write_text(NREV)
     rows = json.loads(subprocess.run([binary, "check", "--json", str(target)], cwd=tmp,
                                      capture_output=True, text=True, timeout=60).stdout)["diagnostics"]
