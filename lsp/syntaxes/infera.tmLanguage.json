@@ -89,7 +89,7 @@
       "name": "variable.other.infera"
     },
     "builtin": {
-      "match": "\\b(true|fail|false|nl|write|writeln|print|call|not|once|forall|findall|minimize|reify|phrase|label|labeling|all_different|all_distinct|var|nonvar|ground|is_int|is_float|is_num|is_str|is_atom|is_char|is_list|str_concat|str_length|str_chars|str_atom|str_num|str_upper|str_lower|emit|read_file|phrase_from_file|assert|retract|retractall|seq|wr|sp|fmt|padl|padr|term_str|str_lines|char_code)\\b",
+      "match": "\\b(true|fail|nl|write|writeln|print|call|not|once|forall|findall|minimize|reify|phrase|label|all_different|var|nonvar|ground|is_int|is_float|is_num|is_str|is_atom|is_char|is_list|str_concat|str_length|str_chars|str_atom|str_num|str_upper|str_lower|emit|read_file|phrase_from_file|assert|retract|retractall|seq|wr|sp|fmt|padl|padr|term_str|str_lines|char_code)\\b",
       "name": "support.function.builtin.infera"
     },
     "qualified": {

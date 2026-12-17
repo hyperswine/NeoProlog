@@ -1642,17 +1642,13 @@ delegate m goal cont = case goal of
         result <- action
         acceptMutable m kernel before result (run m cont)
   Compound "label" [list] -> label list
-  Compound "labeling" [list] -> label list
-  Compound "labeling" [options, list] -> do
+  -- minimize Cost (label Vs), compiled to branch and bound ('compileGoal').
+  Compound "$label_min" [cost, list] -> do
     kernel <- constraintKernel m
-    options' <- Mutable.deepWalk kernel options
-    case options' of
-      Compound "cons" [Compound "min" [cost], Atom "nil"] -> do
-        checked <- NativeConstraint.minimumVariablesMutable kernel list
-        case checked of
-          Left err -> raiseError m err
-          Right variables -> nativeMinimum m cost variables cont
-      other -> raiseError m (TypeError "labeling options [min Cost]" other)
+    checked <- NativeConstraint.minimumVariablesMutable kernel list
+    case checked of
+      Left err -> raiseError m err
+      Right variables -> nativeMinimum m cost variables cont
   _ -> delegateReference m goal cont
   where
     label list = do
@@ -1660,7 +1656,7 @@ delegate m goal cont = case goal of
       variables <- NativeConstraint.labelVariablesMutable kernel list
       nativeLabel m variables cont
     mutableBuiltin name arguments = case arguments of
-      [_] -> name `elem` ["all_different", "all_distinct"]
+      [_] -> name == "all_different"
       [_, _] -> name `elem` ["neq", "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "in", "reify"]
       _ -> False
 

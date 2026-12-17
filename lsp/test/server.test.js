@@ -539,7 +539,7 @@ test('unsaved editor diagnostics exactly match the compiler across a validation 
     { text: 'grid [] -> [].\ngrid [Row | Rows] -> grid_row Row, nl, grid Rows.\ngrid_row Row -> seq Row.\n', status: 0 },
     { text: 'best_so_far : dynamic.\n', status: 0 },
     { text: 'best_so_far : dynamic.\nrecord : unsafe.\nrecord <- assert (best_so_far 1), retractall (best_so_far _).\n', status: 0 },
-    { text: 'puzzle X Y Truth <- [X, Y] in 0..9, all_different [X, Y], reify (X #<= Y) Truth, Cost #= X + Y, labeling [min Cost] [X, Y].\n', status: 0 },
+    { text: 'puzzle X Y Truth <- [X, Y] in 0..9, all_different [X, Y], reify (X #<= Y) Truth, Cost #= X + Y, minimize Cost (label [X, Y]).\n', status: 0 },
     { text: 'pick 1.\npick 2.\nrun Ys <- once (pick X), not (X = 3), findall Y (pick Y) Ys, (X = 1 -> true ; fail), forall (pick Z) (Z > 0), call pick X, minimize Best (pick Best).\n', status: 0 }
   ]
   for (const [i, entry] of corpus.entries()) {

@@ -239,7 +239,7 @@ prop_domain_holes_and_large_integers = generated $ do
       answers <- solve "" (intercalate ", " (goals ++ [final]) ++ "?")
       actual <- mapM (integerBindings ["X"]) answers
       actual === map (: []) expected
-    ) [("label [X]", feasible), ("labeling [min X] [X]", take 1 feasible),
+    ) [("label [X]", feasible), ("minimize X (label [X])", take 1 feasible),
        ("minimize X (label [X])", take 1 feasible)]
 
 names :: [String]
@@ -353,7 +353,7 @@ prop_minimum_model = generated $ do
             assert (env `elem` feasible)
             evalExpr env cost === minimum (map (`evalExpr` cost) feasible)
           _ -> failure
-    ) ["labeling [min (" ++ objective ++ ")] [X, Y, Z]",
+    ) ["minimize (" ++ objective ++ ") (label [X, Y, Z])",
        "minimize (" ++ objective ++ ") (label [X, Y, Z])"]
 
 prop_minimize_ties_and_output :: Property

@@ -4,7 +4,7 @@ coroutine.attr_unify_hook : unsafe.
 # Proof gap: calls std_coroutine_goals/2 outside its currently verified modes.
 coroutine.attribute_goals : unsafe.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
-dif : unsafe.
+std_coroutine_dif : unsafe.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
 freeze : unsafe.
 # Proof gap: calls std_coroutine_has/2 outside its currently verified modes.
@@ -21,7 +21,7 @@ when : unsafe.
 std_coroutine_has : notable.
 std_coroutine_add : notable.
 std_coroutine_watch : notable.
-dif : notable.
+std_coroutine_dif : notable.
 freeze : notable.
 when : notable.
 std_coroutine_resume : notable.
@@ -40,7 +40,7 @@ std_coroutine_add V Task <- Task = (task Id _ _),
   (get_attr V coroutine Tasks -> (std_coroutine_has Id Tasks -> true ; put_attr V coroutine [Task | Tasks]) ; put_attr V coroutine [Task]).
 std_coroutine_watch [] _.
 std_coroutine_watch [V | Vs] Task <- std_coroutine_add V Task, std_coroutine_watch Vs Task.
-dif A B <- std_coroutine_resume (task _ (different A B) true).
+std_coroutine_dif A B <- std_coroutine_resume (task _ (different A B) true).
 freeze V Goal <- std_coroutine_resume (task _ (nonvar V) Goal).
 when Condition Goal <- std_coroutine_resume (task _ Condition Goal).
 std_coroutine_resume Task <- Task = (task _ Condition Goal),
@@ -54,7 +54,9 @@ std_coroutine_ready (A, B) <- std_coroutine_ready A, std_coroutine_ready B.
 std_coroutine_ready (A ; B) <- (std_coroutine_ready A -> true ; std_coroutine_ready B).
 frozen V Goals <- (var V, get_attr V coroutine Tasks -> std_coroutine_goals Tasks Goals ; Goals = []).
 std_coroutine_goals [] [].
-std_coroutine_goals [task _ C G | Ts] [when C G | Gs] <- std_coroutine_goals Ts Gs.
+std_coroutine_goals [task _ C G | Ts] [Shown | Gs] <- std_coroutine_shown C G Shown, std_coroutine_goals Ts Gs.
+# A suspended disequality is shown as it is written, A != B.
+std_coroutine_shown C G Shown <- (C = (different A B), G == true -> Shown = (A != B) ; Shown = (when C G)).
 coroutine.attr_unify_hook Tasks _ <- std_coroutine_run Tasks.
 std_coroutine_run [].
 std_coroutine_run [Task | Tasks] <- std_coroutine_resume Task, std_coroutine_run Tasks.

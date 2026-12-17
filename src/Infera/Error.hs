@@ -4,6 +4,8 @@ module Infera.Error
     PredKey,
     showPredKey,
     showSolveError,
+    removedName,
+    unknownPredicateMessage,
   )
 where
 
@@ -14,6 +16,24 @@ type PredKey = (String, Int)
 
 showPredKey :: PredKey -> String
 showPredKey (n, a) = n ++ "/" ++ show a
+
+-- | Names that 3.0 removed, with what to write instead. They are free for a
+-- program to define; a call that finds no definition names the replacement.
+removedName :: PredKey -> Maybe String
+removedName key = case key of
+  ("false", 0) -> Just "fail"
+  ("all_distinct", 1) -> Just "all_different Vs"
+  ("labeling", 1) -> Just "label Vs"
+  ("labeling", 2) -> Just "minimize Cost (label Vs)"
+  ("memberchk", 2) -> Just "once (member X L)"
+  ("dif", 2) -> Just "A != B"
+  _ -> Nothing
+
+-- | The message for a call that reaches no definition.
+unknownPredicateMessage :: PredKey -> String
+unknownPredicateMessage key = case removedName key of
+  Just use -> showPredKey key ++ " was removed in Infera 3.0; use " ++ use
+  Nothing -> "unknown predicate: " ++ showPredKey key
 
 data SolveError
   = InstantiationError Term
@@ -47,7 +67,7 @@ showSolveError err = case err of
   DivisionByZero -> "division by zero"
   NegativeIntegerExponent n ->
     "negative exponent in integer exponentiation: " ++ show n
-  UnknownPredicate k -> "unknown predicate: " ++ showPredKey k
+  UnknownPredicate k -> unknownPredicateMessage k
   ModeError k i t ->
     "mode error: argument "
       ++ show i

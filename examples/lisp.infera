@@ -89,8 +89,8 @@ sym_name (sym Name) Name.
 binding G Env (list [sym Name, E]) (pair Name V) <- eval_in G Env E V.
 
 lookup Name Env G V <-
-  (memberchk (pair Name V0) Env -> V = V0
-  ; memberchk (pair Name V0) G -> V = V0
+  (once (member (pair Name V0) Env) -> V = V0
+  ; once (member (pair Name V0) G) -> V = V0
   ; primitive Name -> V = prim Name).
 
 primitive plus.

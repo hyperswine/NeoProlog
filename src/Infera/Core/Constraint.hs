@@ -38,7 +38,6 @@ post store name arguments = case (name, arguments) of
            in addDomains targets lower upper store
     other -> Left (TypeError "range (Lo..Hi)" other)
   ("all_different", [list]) -> Just (different list)
-  ("all_distinct", [list]) -> Just (different list)
   ("reify", [raw, truth]) -> Just $ case walk substitution raw of
     Compound "int_eq" [a, b] -> addReified RelEq a b truth store
     Compound "fd_ne" [a, b] -> addReified RelNe a b truth store
@@ -132,7 +131,6 @@ postMutable store name arguments = case (name, arguments) of
             Mutable.addDomains store targets lower upper
       other -> pure (Left (TypeError "range (Lo..Hi)" other))
   ("all_different", [list]) -> Just (different list)
-  ("all_distinct", [list]) -> Just (different list)
   ("reify", [raw, truth]) -> Just $ do
     value <- Mutable.walk store raw
     case value of

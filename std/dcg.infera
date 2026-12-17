@@ -24,7 +24,7 @@ blanks -> [].
 whites A B <- (var A -> A = B ; std_dcg_whites A B).
 std_dcg_whites -> [C], { char_code C N, (N = 32 ; N >= 9, N <= 13) }, std_dcg_whites.
 std_dcg_whites -> [].
-string_without Stop [C | Cs] -> [C], { not (memberchk C Stop) }, string_without Stop Cs.
+string_without Stop [C | Cs] -> [C], { not (member C Stop) }, string_without Stop Cs.
 string_without _ [] -> [].
 # Reading a number takes the longest numeral (maximal munch): an optional
 # '-', every following digit and, for number, an optional fraction. It is

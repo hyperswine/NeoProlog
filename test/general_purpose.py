@@ -90,9 +90,9 @@ def attributes(t):
     # A dynamically constructed name must still trigger the safe interpreter
     # fallback even if no hook or attribute builtin was spelled in the source.
     t.pure('', 'str_concat "put_" "attr" S, str_atom S F, call F X missing_module yes, Result = yes', 'yes')
-    src='<- import "std/coroutine".\nfreeze <- alias coroutine.freeze.\ndif <- alias coroutine.dif.\nwhen <- alias coroutine.when.\n'
+    src='<- import "std/coroutine".\nfreeze <- alias coroutine.freeze.\nwhen <- alias coroutine.when.\n'
     t.pure(src,'freeze X (is Y 7), X = ready, Result = [X,Y]','[ready, 7]')
-    t.pure(src,'findall [X,Y] (dif X Y, member X [0,1], member Y [0,1]) Result','[[0, 1], [1, 0]]')
+    t.pure(src,'findall [X,Y] (X != Y, member X [0,1], member Y [0,1]) Result','[[0, 1], [1, 0]]')
     t.pure(src,'when (ground (pair X Y)) (is Z 7), X = a, Y = b, Result = Z','7')
     t.pure(src,'freeze X (is Y 1), (X = a, fail ; X = b), Result = [X,Y]','[b, 1]')
     demo=src+'demo.attr_unify_hook V Other <- (var Other -> put_attr Other demo V ; V = Other).\n'

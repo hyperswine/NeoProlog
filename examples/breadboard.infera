@@ -200,7 +200,7 @@ solve Cs Wired Lo Hi P <-
 solve_min Cs Wired Lo Hi P Cost <-
   placement_constraints Cs Wired Lo Hi P Vs,
   score_constraints P Cost,
-  labeling [min Cost] Vs.
+  minimize Cost (label Vs).
 
 # ─── Enhanced placement: pin flipping, CLP rows and physical jumper holes ────
 #
@@ -337,7 +337,7 @@ solve_flex Cs JumpNets Lo Hi P Jumpers <-
 solve_flex_min Cs JumpNets Lo Hi P Jumpers Cost <-
   placement_flex_constraints Cs JumpNets Lo Hi P Jumpers NodeVars HoleVars,
   score_constraints P Cost,
-  labeling [min Cost] NodeVars,
+  minimize Cost (label NodeVars),
   once (label HoleVars).
 
 # ─── Scoring (secondary preferences, evaluated on labelled placements) ───────

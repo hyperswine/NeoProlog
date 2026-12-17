@@ -98,7 +98,7 @@ object_goals [call G | Gs] [call O | Os] Env0 Env <- object_term G O Env0 Env1, 
 object_term (int N) N Env Env.
 object_term (var "_") _ Env Env.
 object_term (var Name) V Env0 Env <-
-  Name != "_", (memberchk (pair Name V0) Env0 -> V = V0, Env = Env0 ; Env = [pair Name V | Env0]).
+  Name != "_", (once (member (pair Name V0) Env0) -> V = V0, Env = Env0 ; Env = [pair Name V | Env0]).
 object_term (app Name []) Name Env Env.
 object_term (app Name [A | As]) T Env0 Env <- object_terms [A | As] Os Env0 Env, univ T [Name | Os].
 

@@ -110,7 +110,7 @@ prop_ports_and_frames = unit $ do
   assert (all (not . null . Trace.renderTraceEvent) emitted)
   cutQuery <- queryText "committed X?"
   assert (Trace.Cut `elem` map Trace.tracePort (events (Reference.traceQuery program cutQuery)))
-  falseQuery <- queryText "false?"
+  falseQuery <- queryText "fail?"
   assert (Trace.Fail `elem` map Trace.tracePort (events (Reference.traceQuery program falseQuery)))
   forM_
     [ "((choose X, !) -> choose Y ; X = otherwise)?",

@@ -51,7 +51,7 @@ recursiveClauses program predicate call
             Just subst -> fst (canonicalize subst (normArithArgs (P.predEvalArgs predicate) subst (renameTerm base recursive))) == call
     safeContract p = null (P.predDecls p)
       && not (P.predIsUnsafe program p) && not (P.predIsDynamic program p)
-    safeGoal _ (Atom name) | name `elem` ["true", "fail", "false"] = True
+    safeGoal _ (Atom name) | name `elem` ["true", "fail"] = True
     safeGoal _ (Compound "unify" [_, _]) = True
     safeGoal seen term = case functorOf term of
       Just target@(name, arity) | builtinDet name arity == Nothing && Set.notMember target seen ->

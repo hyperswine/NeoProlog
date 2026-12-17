@@ -28,6 +28,7 @@ import Data.List (isPrefixOf, nub)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
+import Infera.Error (removedName)
 import Infera.Syntax
 import Language.Haskell.TH.Syntax (addDependentFile, lift, runIO)
 
@@ -233,10 +234,13 @@ link units = do
           | Just src <- Map.lookup q (unitImports unit) ->
               if Set.member f (Map.findWithDefault Set.empty src owns)
                 then Right (internal src f)
-                else Left (q ++ " has no predicate " ++ f)
+                else Left (q ++ " has no predicate " ++ f ++ removedHint f)
           | Set.member name literals -> Right name
           | otherwise -> Left ("unknown namespace " ++ q ++ " in " ++ name ++ "; import it first, as <- import \"std/" ++ q ++ "\". or <- import \"./" ++ q ++ "\".")
         Nothing -> Right name
+      removedHint f = case [use | arity <- [0 .. 4], Just use <- [removedName (f, arity)]] of
+        use : _ -> "; " ++ f ++ " was removed in Infera 3.0: use " ++ use
+        [] -> ""
   resolved <- forM units $ \unit -> do
     let own = owns Map.! unitSource unit
     aliases <- foldM (addAlias unit own resolveQualified) Map.empty (unitAliases unit)

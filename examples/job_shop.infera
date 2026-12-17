@@ -33,7 +33,7 @@ separate A DA B DB <-
 
 job_shop : semidet (int: <=) (list any: =>) (int: =>).
 job_shop Horizon Plan Finish <-
-  schedule_model Horizon Plan Vars Finish, labeling [min Finish] Vars.
+  schedule_model Horizon Plan Vars Finish, minimize Finish (label Vars).
 
 # Ground validation is ordinary arithmetic, separate from CLP propagation.
 valid_schedule [op frame_cut cutter A 3, op frame_drill drill C 2,
@@ -63,4 +63,4 @@ report ->
 > not (job_shop 5 _ _)?
 # Additional business constraints belong before labeling, for example:
 # > schedule_model 9 Plan [A,B,C,D,E,F,Finish] Finish,
-#   A #>= 1, labeling [min Finish] [A,B,C,D,E,F,Finish]?
+#   A #>= 1, minimize Finish (label [A,B,C,D,E,F,Finish])?

@@ -11,7 +11,6 @@ const { namespaceOf } = require('./modules')
 const BUILTIN_DOCS = {
   true: 'Always succeeds.',
   fail: 'Always fails.',
-  false: 'Always fails.',
   nl: '`nl` writes a newline (effect: needs `unsafe` inside predicates). In a DCG, `nl` instead matches or constructs a newline purely.',
   write: '`write Term` — writes Term (strings without quotes).',
   writeln: '`writeln Term` — writes Term followed by a newline.',
@@ -21,15 +20,13 @@ const BUILTIN_DOCS = {
   once: '`once Goal` — commits to the first solution of Goal.',
   forall: '`forall Cond Action` — succeeds if Action holds for every solution of Cond.',
   findall: '`findall Template Goal List` — collects Template for every solution of Goal.',
-  minimize: '`minimize Cost Goal` — returns the first least-cost answer of a finite search. Cost must be a ground integer in every answer; errors or incomplete search yield no optimum.',
+  minimize: '`minimize Cost Goal` — returns the first least-cost answer of a finite search. `minimize Cost (label Vars)` is branch and bound over finite domains. Cost must be a ground integer in every answer; errors or incomplete search yield no optimum.',
   phrase: '`phrase NT List` — runs DCG non-terminal NT on List with an empty remainder.',
   is: '`Var is Expr` — evaluates the arithmetic expression Expr.',
   in: '`X in Lo..Hi` — CLP(Z) domain restriction; `inf`/`sup` for open bounds. A list on the left restricts every element.',
   label: '`label Vars` — CLP(Z) labeling: enumerates finite domains, smallest first.',
-  labeling: '`labeling Vars` — same as `label`. `labeling [min Cost] Vars` returns one minimum using branch-and-bound over finite domains.',
   all_different: '`all_different Xs` — integer variables take distinct values; finite domains use global propagation.',
   reify: '`reify (A #<= B) Truth` — Truth is 0 or 1 and is equivalent to the integer relation; supports all six CLP comparisons.',
-  all_distinct: '`all_distinct Xs` — same as `all_different`.',
   var: '`var X` — X is an unbound variable.',
   nonvar: '`nonvar X` — X is bound.',
   ground: '`ground X` — X contains no unbound variables.',
@@ -128,18 +125,18 @@ const FLAG_WORDS = ['table', 'notable', 'index', 'noindex', 'unsafe', 'dynamic',
 const SORT_WORDS = ['int', 'float', 'num', 'str', 'char', 'atom', 'any', 'list']
 const DIRECTIVES = new Set(['import', 'table', 'notable', 'index', 'noindex', 'noprelude'])
 
-const KEYWORD_ATOMS = new Set(['true', 'fail', 'false', 'nl', 'not', 'once', 'call', 'forall', 'findall', 'minimize', 'write', 'writeln', 'print', 'phrase', 'is', 'in', 'label', 'labeling', 'import'])
+const KEYWORD_ATOMS = new Set(['true', 'fail', 'nl', 'not', 'once', 'call', 'forall', 'findall', 'minimize', 'write', 'writeln', 'print', 'phrase', 'is', 'in', 'label', 'import'])
 
 // Standard-library names are available without a user declaration. These
 // entries provide completion/hover; the compiler owns their signatures.
 for (const [module, names] of Object.entries({
-  list: 'length nth0 nth1 last append member memberchk reverse select permutation sum_list max_list min_list numlist between take drop zip exclude partition maplist foldl include',
+  list: 'length nth0 nth1 last append member reverse select permutation sum_list max_list min_list numlist between take drop zip exclude partition maplist foldl include',
   order: 'msort sort predsort keysort pairs_keys_values pairs_keys pairs_values',
   aggregate: 'bagof setof aggregate_all',
   assoc: 'empty_assoc put_assoc get_assoc list_to_assoc assoc_to_list assoc_to_keys assoc_to_values',
   str: 'split join trim sub_str str_code_list',
   dcg: 'digits blank blanks whites string_without integer number eos rest note with_events',
-  coroutine: 'dif freeze when frozen'
+  coroutine: 'freeze when frozen'
 })) {
   for (const name of names.split(' ')) BUILTIN_DOCS[name] ??= `Standard library std/${module}. Inspect its declaration with :sig ${name}.`
 }

@@ -449,7 +449,6 @@ gatherUnit isBuiltin prog entry = gather [entry] []
     goalOk g = case g of
       S.Atom "true" -> True
       S.Atom "fail" -> True
-      S.Atom "false" -> True
       S.Atom "!" -> True
       S.Compound "$cut" [S.IntLit _] -> True
       S.Compound "is" [l, e] -> termOk l && exprOk e
@@ -614,7 +613,6 @@ isInlineGuard :: S.Term -> Bool
 isInlineGuard = \case
   S.Atom "true" -> True
   S.Atom "fail" -> True
-  S.Atom "false" -> True
   S.Compound "is" _ -> True
   S.Compound op [_, _] | op `elem` ["gt", "lt", "gte", "lte", "neq", "equiv"] -> True
   S.Compound op [_] | op `elem` ["is_int", "is_atom", "is_char", "var", "nonvar", "ground"] -> True
@@ -742,7 +740,13 @@ selection p clauses
           Right ([], [], [(i, roSet)])
       | Just roSet <- typeGuardPair (clauses !! i) ci cj =
           Right ([], [], [(i, roSet)])
-      | laterRaisesNothingNew arity ci cj, Just ints <- extraIntArgs ci cj, clausesExclusive arity ci cj =
+      -- Integer guards. Exclusivity here may also come from the head shapes,
+      -- which this case does not pin read-only, so it must not stand in for
+      -- the head case above when that one refused because an earlier
+      -- argument can bind a repeated variable: p (pair X X) (pair X X) and
+      -- p X a both match p X Y.
+      | laterRaisesNothingNew arity ci cj, Just ints <- extraIntArgs ci cj, clausesExclusive arity ci cj,
+        maybe True (\pos -> isDet || noPriorBind (clauses !! i) pos) (firstDisjointArg ci cj) =
           let roSet = guardRoPaths ci
               gnd = if headCannotBind (clauses !! i) roSet then [] else guarded
            in Right (ints, gnd, [(i, roSet)])
@@ -2095,7 +2099,6 @@ compileGuard :: CEnv -> Label -> S.Term -> G ()
 compileGuard env failL = \case
   S.Atom "true" -> pure ()
   S.Atom "fail" -> emit [JJump failL]
-  S.Atom "false" -> emit [JJump failL]
   S.Compound "is" [lhs, e] -> do
     r <- evalExpr e
     case lhs of

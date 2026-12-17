@@ -853,20 +853,20 @@ prop_minimize = unit $ do
 
 prop_label_minimum :: Property
 prop_label_minimum = unit $ do
-  assertAnswers "" "X in 1..5, labeling [min (0 - X)] [X]?" ["X = 5"]
-  assertAnswers "" "X in 1..3, Y = X, labeling [min Y] [X, Y]?" ["X = 1, Y = 1"]
-  assertAnswers "" "[X, Y] in 1..4, X + Y #>= 5, labeling [min (X + Y)] [X, Y]?" ["X = 1, Y = 4"]
-  assertAnswers "" "X in 1..5, X #!= 1, X #!= 2, labeling [min X] [X]?" ["X = 3"]
-  assertAnswers "" "labeling [min 3] []?" ["true."]
-  assertErrorContains "" "labeling [min X] [X]?" "unbounded domain"
-  assertErrorContains "" "labeling [min X] []?" "not sufficiently instantiated"
-  assertErrorContains "" "labeling [min 1.5] []?" "expected an integer"
-  assertErrorContains "" "labeling [min X] [X | T]?" "proper list"
-  assertErrorContains "" "labeling [min X] [a]?" "integer variables"
-  assertErrorContains "" "labeling [max X] [X]?" "options [min Cost]"
+  assertAnswers "" "X in 1..5, minimize (0 - X) (label [X])?" ["X = 5"]
+  assertAnswers "" "X in 1..3, Y = X, minimize Y (label [X, Y])?" ["X = 1, Y = 1"]
+  assertAnswers "" "[X, Y] in 1..4, X + Y #>= 5, minimize (X + Y) (label [X, Y])?" ["X = 1, Y = 4"]
+  assertAnswers "" "X in 1..5, X #!= 1, X #!= 2, minimize X (label [X])?" ["X = 3"]
+  assertAnswers "" "minimize 3 (label [])?" ["true."]
+  assertErrorContains "" "minimize X (label [X])?" "unbounded domain"
+  assertErrorContains "" "minimize X (label [])?" "not sufficiently instantiated"
+  assertErrorContains "" "minimize 1.5 (label [])?" "expected an integer"
+  assertErrorContains "" "minimize X (label [X | T])?" "proper list"
+  assertErrorContains "" "minimize X (label [a])?" "integer variables"
+  assertErrorContains "" "labeling [max X] [X]?" "use minimize Cost (label Vs)"
   -- A stale enumeration of the original domain would take effectively forever.
   quick <- evalIO $ timeout 10000000 $ CE.evaluate $
-    run "" "X in 1..1000000000000, labeling [min X] [X]?" == ["X = 1"]
+    run "" "X in 1..1000000000000, minimize X (label [X])?" == ["X = 1"]
   quick === Just True
 
 prop_label_minimum_matches_exhaustive :: Property
@@ -894,7 +894,7 @@ prop_label_minimum_matches_exhaustive = property $ do
         answers -> [showAnswer (minimumBy (comparing cost) answers)]
   -- Tie order can change as the incumbent narrows domains. Compare minimum
   -- costs below; both optimisers must still return an exhaustive-search answer.
-  let optimized = run "" (prefix ++ "labeling [min Cost] [X, Y]?")
+  let optimized = run "" (prefix ++ "minimize Cost (label [X, Y])?")
       aggregate = run "" (prefix ++ "minimize Cost (label [X, Y])?")
   aggregate === expected
   case summaryAnswers exhaustive of

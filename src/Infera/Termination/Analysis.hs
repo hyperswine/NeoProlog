@@ -465,7 +465,7 @@ verdictsWith builtin raw prog = foldl' component Map.empty sccs
             Just(Total p) | valid p->[]
             Just(Reactive)->["reactive io call"]
             Just _->["callee "++showPredKey t++" is not proven total in this mode"]
-            Nothing | fst t `elem` ["label","labeling"], Just value <- if null args then Nothing else last args,
+            Nothing | fst t == "label", Just value <- if null args then Nothing else last args,
                       all (`Set.member` domainVars domains ground (callBefore c)) (termVarIds (expand False (callBefore c) value)) -> []
                     | builtin (fst t) (snd t) /= Nothing -> builtinFailure t ground integer args
                     | t==("length",2) -> ["length requires a bound list or bound integer length" | not(groundArgument ground args 0 || integerArgument integer args 1)]
@@ -492,7 +492,7 @@ builtinFailure :: PredKey -> Set VarId -> Set VarId -> [Maybe Term] -> [String]
 builtinFailure (name,_) ground ints args
   | name `elem` ["repeat"] = ["unbounded builtin generator"]
   | name `elem` ["std_native_between","between"] = ["between needs bound integer limits" | not(integerArgument ints args 0 && integerArgument ints args 1)]
-  | name `elem` ["label","labeling"] = ["labeling needs a verified finite CLP domain"]
+  | name == "label" = ["labeling needs a verified finite CLP domain"]
   | name `elem` ["std_native_bagof","std_native_setof","aggregate_all"] = ["collection requires a statically total goal"]
   | name `elem` ["call","phrase","put_attr","coroutine.freeze","coroutine.when"] = ["unknown closure or attribute hook"]
   | otherwise = []

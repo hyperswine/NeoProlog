@@ -131,7 +131,7 @@ apart _ [] _.
 apart Q [R | Rs] D <- Q #!= R, Q #!= R + D, R #!= Q + D, E is D + 1, apart Q Rs E.
 
 > once (queens 6 Qs)?  # Qs = [2, 4, 6, 1, 3, 5]
-> [X, Y] in 0..10, X + Y #>= 7, Cost #= 2 * X + Y, labeling [min Cost] [X, Y]?   # X = 0, Y = 7
+> [X, Y] in 0..10, X + Y #>= 7, Cost #= 2 * X + Y, minimize Cost (label [X, Y])?   # X = 0, Y = 7
 ```
 
 Parsing and reporting with grammars, effects only in `main` (`infera run total.infera scores.txt`, lines such as `ann 3`):
@@ -194,7 +194,7 @@ them for that file. Import the rest: `std/assoc str dcg io net os coroutine veri
 Argument orders that surprise: `foldl F List Acc Result` calls `F X Acc New`; `sort 0 gt List Sorted` (field 0 = whole term,
 `lt lte gt gte`); `split Text Sep Parts`; `put_assoc Key Map Value New`; pairs are `pair K V`; `aggregate_all count G N`,
 `aggregate_all (max X) G M`; `compare O X Y` gives `lt`/`eq`/`gt`. `maplist (plus 1) ...` is an error: `plus` is a functor,
-so name a predicate. Coroutines (`std/coroutine`): `dif`, `freeze`, `when`. `std/verify`: `verify_all Domain Check R` gives `proved`, `refuted
+so name a predicate. Coroutines (`std/coroutine`): `freeze`, `when`; with it loaded, `A != B` suspends like them. `std/verify`: `verify_all Domain Check R` gives `proved`, `refuted
 X Why`, `empty_domain`.
 
 ## Modules
@@ -206,8 +206,8 @@ use a full stop with no spaces (`dcg.number`); the 2.x `mod:name` is an error. D
 are qualified heads: `boolean.attr_unify_hook`.
 
 ## CLP(Z) notes
-`X in 1..9` (`inf`/`sup`), `#= #!= #< #> #<= #>=`, `all_different`, `reify (A #< B) T`, `label`, `labeling [min Cost] Vars`
-(only that option), `minimize Cost Goal`. Residuals print in answers. Gotchas:
+`X in 1..9` (`inf`/`sup`), `#= #!= #< #> #<= #>=`, `all_different`, `reify (A #< B) T`, `label`, `minimize Cost (label Vars)`
+(branch and bound), `minimize Cost Goal` (any goal, no pruning). Residuals print in answers. Gotchas:
 
 - Unlabelled answers are constraints, not numbers: `X in 1..5, X #> 3` stays a domain.
 - Propagation is bounds-only except `Y #= X + c` / `Y #= c - X`, which move holes. `Z #= 2 * X` keeps `Z in 2..6`; non-linear

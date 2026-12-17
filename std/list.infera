@@ -1,5 +1,4 @@
 member : notable.
-memberchk : notable.
 append : notable.
 length : notable.
 std_list_len_to : notable.
@@ -35,7 +34,6 @@ partition : notable.
 # Standard lists. The loader supplies conservative relational declarations.
 member X [X | _].
 member X [_ | T] <- member X T.
-memberchk X L <- once (member X L).
 append [] L L.
 append [X | Xs] Y [X | Zs] <- append Xs Y Zs.
 length Xs N <- (nonvar N -> N >= 0, std_list_len_to N Xs ; std_list_len_from Xs N).

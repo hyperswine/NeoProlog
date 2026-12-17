@@ -351,7 +351,7 @@ A #= B  A #!= B  A #< B  A #> B  A #<= B  A #>= B
 all_different Xs
 reify (A #<= B) Truth # Truth is 0 or 1, equivalent to the relation
 label Xs             # enumerate, smallest domain first
-labeling [min Cost] Xs # one minimum, with branch-and-bound pruning
+minimize Cost (label Xs) # one minimum, with branch-and-bound pruning
 minimize Cost Goal   # one minimum of a finite goal's answers
 ```
 
@@ -379,24 +379,24 @@ relation while its sign is unknown.
 
 ```prolog
 > [X, Y] in 0..10, X + Y #>= 7, Cost #= 2 * X + Y,
-  labeling [min Cost] [X, Y]?
+  minimize Cost (label [X, Y])?
 # X = 0, Y = 7, Cost = 7
 ```
 
-`labeling [min Cost] Vars` propagates a strict cost bound after each improved
-answer. `Vars` must be a proper list of integers or variables with finite
+`minimize Cost (label Vars)` is branch and bound: it propagates a strict cost
+bound after each improved answer. `Vars` must be a proper list of integers or variables with finite
 domains, and `Cost` must become a ground integer at each complete assignment.
 It returns one optimum and retains the first encountered on ties. Variable
 selection remains smallest-domain-first; pruning may change which tied
-assignment is encountered first. Only the `[min Cost]` option is supported.
+assignment is encountered first.
 
-For costs computed after solving, `minimize Cost Goal` scans a finite search
+For any other goal, `minimize Cost Goal` scans a finite search
 and retains only its best answer, including that answer's bindings and output.
 It does not prune the search and requires a ground integer cost in every
 answer. Ties keep the first answer; no answers means failure. Cuts inside
 `Goal` are local. Errors or an incomplete search produce no claimed optimum.
 The breadboard placer posts a constrained score before
-`labeling [min Cost] Vars`, so incumbent bounds prune partial placements while
+`minimize Cost (label Vars)`, so incumbent bounds prune partial placements while
 preserving its jumper/window priorities. The original ground score and ordinary
 placement enumerator remain available for exhaustive comparisons.
 

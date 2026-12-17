@@ -1757,7 +1757,6 @@ compileGoal ctx term = case term of
   Var v -> pure (GCallDyn True (PSlot v) [])
   Atom "true" -> pure GTrue
   Atom "fail" -> pure GFail
-  Atom "false" -> pure GFail
   Atom "!" -> pure GCut
   Atom "nl" -> pure GNl
   Compound "$cut" [IntLit _] -> pure GCut
@@ -1810,6 +1809,7 @@ compileGoal ctx term = case term of
   Compound "phrase" [nt, l] -> GPhrase <$> arg nt <*> arg l
   Compound "phrase_from_file" [nt, path] -> GPhraseFile <$> arg nt <*> arg path
   Compound "emit" [nt] -> GEmit <$> arg nt
+  Compound "minimize" [cost, Compound "label" [vs]] -> compileGoal ctx (Compound "$label_min" [cost, vs])
   Compound "minimize" [cost, g] -> GMinimize <$> arg cost <*> isolated ctx (body g)
   Compound "assert" [t] -> GAssert <$> arg t
   Compound "retract" [t] -> GRetract <$> arg t
@@ -1867,7 +1867,7 @@ coreBuiltinGoal f n =
   (f, n) `elem` special || (f, n) `elem` leafBuiltins || f `elem` constraintBuiltins
   where
     special =
-      [ ("true", 0), ("fail", 0), ("false", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
+      [ ("true", 0), ("fail", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
         ("not", 1), ("once", 1), ("forall", 2), ("findall", 3), ("unify", 2), ("equiv", 2), ("neq", 2), ("is", 2),
         ("gt", 2), ("lt", 2), ("gte", 2), ("lte", 2), ("var", 1), ("nonvar", 1), ("ground", 1), ("is_int", 1),
         ("is_float", 1), ("is_num", 1), ("is_str", 1), ("is_atom", 1), ("is_char", 1), ("is_list", 1),
@@ -1923,7 +1923,7 @@ plainUserCall f n =
         || f == "call" || (f, n) `elem` special)
   where
     special =
-      [ ("true", 0), ("fail", 0), ("false", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
+      [ ("true", 0), ("fail", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
         ("not", 1), ("once", 1), ("forall", 2), ("findall", 3), ("unify", 2), ("equiv", 2), ("neq", 2),
         ("is", 2), ("gt", 2), ("lt", 2), ("gte", 2), ("lte", 2), ("phrase", 2), ("phrase_from_file", 2), ("minimize", 2) ]
         ++ [ (c, 1) | c <- [ "var", "nonvar", "ground", "is_int", "is_float", "is_num", "is_str", "is_atom", "is_char",
@@ -1943,8 +1943,8 @@ leafBuiltins =
 -- the reference implementation, with the store passed in and out.
 constraintBuiltins :: [String]
 constraintBuiltins =
-  [ "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "reify", "in", "label", "labeling",
-    "all_different", "all_distinct"
+  [ "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "reify", "in", "label", "$label_min",
+    "all_different"
   ]
 
 -- | Compile a goal that a running program handed to @call/N@. The caller

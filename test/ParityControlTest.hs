@@ -189,7 +189,11 @@ prop_order_aliases_and_failed_heads = unit $ do
     [ "p (pair X X) first.",
       "p (pair a b) second.",
       "p (pair a b) second.",
-      "shared (pair A B) (pair B A)."
+      "shared (pair A B) (pair B A).",
+      -- Exclusive on argument 2 only once it is bound: the repeated X binds
+      -- in argument 1 first, so the JIT must not commit to the first clause.
+      "twice (pair X X) (pair X X).",
+      "twice X a."
     ]
   query <- queryText "p (pair a b) Result?"
   items <- compareQuery program query
@@ -201,6 +205,9 @@ prop_order_aliases_and_failed_heads = unit $ do
                   ("Y", OCompound "pair" [OVar 3, OVar 2])] [] []]
   distinct <- queryText "X = Y?"
   _ <- compareQuery program distinct
+  open <- queryText "twice X Y?"
+  both <- compareQuery program open
+  length (observe open both) === 2
   pure ()
 
 prop_cut_failure_and_boundaries :: Property

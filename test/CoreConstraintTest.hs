@@ -68,7 +68,7 @@ prop_generated_optima :: Property
 prop_generated_optima = withTests 100 . property $ do
   maximum' <- forAll (Gen.int (Range.linear 1 5))
   coefficient <- forAll (Gen.int (Range.linear (-2) 3))
-  let source = "[X, Y] in 0.." ++ show maximum' ++ ", C #= " ++ show coefficient ++ " * X + Y, labeling [min C] [X, Y]?"
+  let source = "[X, Y] in 0.." ++ show maximum' ++ ", C #= " ++ show coefficient ++ " * X + Y, minimize C (label [X, Y])?"
   program <- evalEither (loadProgramText "<- notable.")
   query <- evalEither (parseQuery source)
   results <- parity True program query
@@ -86,17 +86,16 @@ prop_boundaries = withTests 1 . property $ do
       "X in 1..3, findall X (label [X], pause) L?",
       "X in 1..3, once (label [X]), pause?",
       "X in 1..3, not (label [X], X = 4), pause?",
-      "X in 1..3, labeling [min X] [X | Tail]?",
-      "X in 1..3, labeling [min X] [a]?",
-      "X in 1..3, labeling [min Cost] [X]?",
-      "X in 1..3, labeling [min 1.5] [X]?",
-      "X in 1..3, labeling [max X] [X]?",
-      "X in 1..3, labeling [min (1 / 0)] [X]?",
-      "X in 0..2, Y #= 1 / (X * (X - 1)), labeling [min X] [X, Y]?",
-      "X in 1..3, C #= (0 - X), (labeling [min C] [X], pause ; X = 8)?",
+      "X in 1..3, minimize X (label [X | Tail])?",
+      "X in 1..3, minimize X (label [a])?",
+      "X in 1..3, minimize Cost (label [X])?",
+      "X in 1..3, minimize 1.5 (label [X])?",
+      "X in 1..3, minimize (1 / 0) (label [X])?",
+      "X in 0..2, Y #= 1 / (X * (X - 1)), minimize X (label [X, Y])?",
+      "X in 1..3, C #= (0 - X), (minimize C (label [X]), pause ; X = 8)?",
       "X in 1..3, Y in 1..3, X != Y, label [X, Y], pause?",
       "X in 0..3, reify (X #> 1) B, label [X], pause?",
-      "[X, Y] in 0..2, all_different [X, Y], labeling [min X] [X, Y], pause?"
+      "[X, Y] in 0..2, all_different [X, Y], minimize X (label [X, Y]), pause?"
     ] $ \text -> do
       annotate text
       query <- evalEither (parseQuery text)

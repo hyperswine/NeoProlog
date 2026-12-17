@@ -422,9 +422,7 @@ builtinSorts =
       (("str_upper", 2), [SStr, SStr]),
       (("str_lower", 2), [SStr, SStr]),
       (("label", 1), [SList SInt]),
-      (("labeling", 1), [SList SInt]),
-      (("all_different", 1), [SList SInt]),
-      (("all_distinct", 1), [SList SInt])
+      (("all_different", 1), [SList SInt])
     ]
 
 clauseVarEvidence :: SortEnv -> Clause -> VarEv
@@ -629,11 +627,10 @@ groundAfter signatures ins outs deps = go
         | op `elem` ["gt", "lt", "gte", "lte"] -> add known [a, b]
         | op `elem` ["unify", "equiv"] ->
             if allKnown known a then add known [b] else if allKnown known b then add known [a] else known
-      Compound name [l] | name `elem` ["label", "labeling"] ->
+      Compound "label" [l] ->
         -- One-argument labeling enumerates the visible prefix; it does not
         -- instantiate an unknown list or the tail of an open list.
         add known (fst (unfoldCons l))
-      Compound "labeling" [options, l] -> add known [options, l]
       _ -> case (functorOf g, g) of
         (Just (name, _), Compound _ as)
           | name `elem` groundingBuiltins -> add known as
@@ -730,7 +727,6 @@ builtinDet name arity | (name,arity) `elem` effectKeys = Just Det
 builtinDet name arity = case (name, arity) of
   ("true", 0) -> Just Det
   ("fail", 0) -> Just Semidet
-  ("false", 0) -> Just Semidet
   ("nl", 0) -> Just Det
   ("!", 0) -> Just Det
   ("$cut", 1) -> Just Det
@@ -754,10 +750,7 @@ builtinDet name arity = case (name, arity) of
   ("in", 2) -> Just Semidet
   ("reify", 2) -> Just Semidet
   ("all_different", 1) -> Just Semidet
-  ("all_distinct", 1) -> Just Semidet
   ("label", 1) -> Just Nondet
-  ("labeling", 1) -> Just Nondet
-  ("labeling", 2) -> Just Semidet
   ("minimize", 2) -> Just Semidet
   ("not", 1) -> Just Semidet
   ("once", 1) -> Just Semidet

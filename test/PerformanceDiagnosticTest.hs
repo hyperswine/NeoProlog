@@ -113,10 +113,7 @@ prop_label_false_positives = unit $ do
       ("entry <- X = 3, label [X].", []),
       ("entry <- X in 0..sup, Y in inf..9, X = Y, label [Y].", []),
       ("entry <- label [X | Tail].", []),
-      ("entry <- labeling [] [X].", []),
-      ("entry Options <- labeling Options [X].", []),
-      ("entry <- labeling [min X] [X].", [unboundedCode]),
-      ("entry <- Opts = [min X], labeling Opts [X].", [unboundedCode]),
+      ("entry <- minimize X (label [X]).", [unboundedCode]),
       ("entry <- fail, label [X].", [])
     ] $ \(source, expected) -> codes source >>= (=== expected)
 
@@ -124,7 +121,7 @@ prop_label_constraint_order :: Property
 prop_label_constraint_order = unit $ do
   forM_
     [ "X #= Y", "X #!= Y", "X #<= Y", "X #< Y", "X #>= Y", "X #> Y",
-      "X != Y", "all_different [X, Y]", "all_distinct [X, Y]",
+      "X != Y", "all_different [X, Y]",
       "reify (X #= Y) B", "X in 0..2"
     ] $ \constraint -> do
       before <- codes ("entry <- [X, Y] in 0..4, " ++ constraint ++ ", label [X].")
@@ -141,8 +138,8 @@ prop_label_constraint_order = unit $ do
   -- Moving a filter inside optimization changes its feasible set. The hint
   -- must ask the author to check their intended answers, not promise that
   -- arbitrary constraint reordering is a semantics-preserving rewrite.
-  let late = "X in 1..3, labeling [min X] [X], X #>= 2"
-      early = "X in 1..3, X #>= 2, labeling [min X] [X]"
+  let late = "X in 1..3, minimize X (label [X]), X #>= 2"
+      early = "X in 1..3, X #>= 2, minimize X (label [X])"
   codes ("entry X <- " ++ late ++ ".") >>= (=== [orderCode])
   program <- evalEither (Engine.loadProgramText "")
   lateQuery <- evalEither (parseQuery (late ++ "?"))

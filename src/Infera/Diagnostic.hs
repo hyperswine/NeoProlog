@@ -10,7 +10,7 @@ import qualified Data.IntMap.Strict as IM
 import Data.List (intercalate, nub, isInfixOf, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust)
-import Infera.Error (showPredKey)
+import Infera.Error (removedName, showPredKey, unknownPredicateMessage)
 import Infera.Arith (arithOps, evalArithSafe)
 import Infera.Effects (effectKeys, effectViolations)
 import Infera.Infer (builtinDet)
@@ -315,6 +315,8 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
               Just p | not (null (predDecls p)), all (incompatible (arguments t)) (predDecls p) ->
                 [emit item Error "call-sort-mismatch" ("literal arguments of " ++ showPredKey key ++ " conflict with every declared signature")]
               _ -> []
+          | Just _ <- removedName key ->
+              [emit item Error "removed-name" (unknownPredicateMessage key)]
           | otherwise ->
               let alternatives = nub ([k | k@(n, _) <- defined, n == name]
                     ++ [("length", 2) | name == "length"]
@@ -377,8 +379,8 @@ straightConjunction (Compound "," [a, b]) = straightConjunction a ++ straightCon
 straightConjunction t = [t]
 
 labelArgument :: Term -> Maybe Term
-labelArgument (Compound f [xs]) | f `elem` ["label", "labeling"] = Just xs
-labelArgument (Compound "labeling" [Compound "cons" [Compound "min" [_], Atom "nil"], xs]) = Just xs
+labelArgument (Compound "label" [xs]) = Just xs
+labelArgument (Compound "minimize" [_, Compound "label" [xs]]) = Just xs
 labelArgument _ = Nothing
 
 labeledVariables :: Subst -> Term -> [VarId]
@@ -396,7 +398,7 @@ isConstraint :: Term -> Bool
 isConstraint (Compound f args) = (f, length args) `elem`
   [("in", 2), ("int_eq", 2), ("fd_ne", 2), ("fd_le", 2), ("fd_lt", 2),
    ("fd_ge", 2), ("fd_gt", 2), ("neq", 2), ("all_different", 1),
-   ("all_distinct", 1), ("reify", 2)]
+   ("reify", 2)]
 isConstraint _ = False
 
 data LabelPrefix = LabelPrefix

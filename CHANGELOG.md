@@ -26,7 +26,13 @@ Releases before 3.0 are described on
 | `<- import "mymod#3f2a...".` | `<- import "./mymod".`, the path relative to the importing file without the extension |
 | `mymod:greet X` | `mymod.greet X` (a full stop, no spaces) |
 | `<- import "std/str".` then `split S "," P` | `str.split S "," P`, or `split <- alias str.split.` once in the file |
-| `freeze`, `dif`, `when` after importing `std/coroutine` | `coroutine.freeze`, or an alias |
+| `freeze`, `when` after importing `std/coroutine` | `coroutine.freeze`, or an alias |
+| `false` | `fail` |
+| `all_distinct Vs` | `all_different Vs` |
+| `labeling Vs` | `label Vs` |
+| `labeling [min Cost] Vs` | `minimize Cost (label Vs)`: the same branch and bound |
+| `memberchk X L` | `once (member X L)` |
+| `dif A B` | `A != B`; with `std/coroutine` loaded it suspends as `dif` did |
 | `boolean:attr_unify_hook` | `boolean.attr_unify_hook` |
 | a module's names reached through another import | import the module where it is used: imports are not transitive |
 | `<- noprelude.` in the main file disabled the prelude everywhere | it applies to its own file |
@@ -80,6 +86,10 @@ Releases before 3.0 are described on
 
 ### Removed
 
+- `false`, `all_distinct`, `labeling`, `memberchk` and `dif`, which repeated
+  `fail`, `all_different`, `label`, `once (member ..)` and `!=`. Each is an
+  error naming its replacement (`removed-name` in `check`), and the names are
+  free for a program to define.
 - `infera reg`, `neoprolog.conf`, `infera.conf` and module IDs (`"name#hash"`).
   Both forms are reported with the new spelling.
 - The older of the two fast engines, which only tracing still used. Traces now

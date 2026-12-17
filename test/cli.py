@@ -253,8 +253,8 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             "> go_out\nundefined.\ntrue.\n", "> not liar, open\nundefined.\n",
             "> liar, shut\nfalse.\n", "L = [wet] (undefined)"],
         "coroutines.infera": [
-            "X = 21, Y = 42", "> coroutine.dif A B, A = 1, B = 1\nfalse.\n",
-            "A = 1, coroutine.when (different (f 1 B) (f 1 2)) true",
+            "X = 21, Y = 42", "> A != B, A = 1, B = 1\nfalse.\n",
+            "A = 1, f 1 B != f 1 2\n",
             "Map = [pair wa red, pair nt green, pair sa blue, pair q red, pair nsw green, pair v red]",
             "N = 6\n"],
         "theorem_prover.infera": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
@@ -380,6 +380,30 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     def cli(*arguments, stdin=""):
         return subprocess.run([binary, *arguments], cwd=root, input=stdin,
                               capture_output=True, text=True, timeout=20)
+
+    # Names removed in 3.0 (plan section 3.6) are errors that name what to
+    # write instead, in check and when a call reaches them. The names are free
+    # for a program to define.
+    removed = root / "removed.infera"
+    for goal, use in [("false", "use fail"), ("memberchk 1 [1]", "use once (member X L)"),
+                      ("all_distinct [1, 2]", "use all_different Vs"), ("labeling [X]", "use label Vs"),
+                      ("labeling [min C] [C]", "use minimize Cost (label Vs)"), ("dif 1 2", "use A != B")]:
+        removed.write_text(f"p <- {goal}.\n")
+        result = cli("check", "--json", str(removed))
+        diagnostics = json.loads(result.stdout)["diagnostics"]
+        assert result.returncode == 1 and [d["code"] for d in diagnostics if d["severity"] == "error"] == ["removed-name"], (goal, result)
+        assert "was removed in Infera 3.0; " + use in diagnostics[0]["message"], (goal, diagnostics)
+        result = cli("query", str(removed), "p")
+        assert result.returncode == 2 and use in result.stderr, (goal, result)
+    removed.write_text("<- import \"std/coroutine\".\np <- coroutine.dif 1 2.\n")
+    result = cli("check", str(removed))
+    assert result.returncode == 1 and "dif was removed in Infera 3.0: use A != B" in result.stderr, result
+    removed.write_text("false.\nmemberchk X [X | _].\n> false?\n> memberchk 2 [2]?\n")
+    result = cli("query", str(removed))
+    assert result.returncode == 0 and result.stdout == "> false\ntrue.\n> memberchk 2 [2]\ntrue.\n", result
+    # minimize over label is branch and bound, with labeling's old answers.
+    result = cli("query", str(removed), "[X, Y] in 0..10, X + Y #>= 7, Cost #= 2 * X + Y, minimize Cost (label [X, Y])")
+    assert result.returncode == 0 and result.stdout == "X = 0, Y = 7, Cost = 7\n", result
 
     queries = root / "queries.infera"
     queries.write_text("edge a b.\nedge b c.\nnat 0.\nnat N <- nat M, N is M + 1.\nnat : notable.\n"

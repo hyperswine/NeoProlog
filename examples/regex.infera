@@ -66,7 +66,7 @@ step Edges Set C Next <-
 
 # The machine is deterministic over state sets: one clause consumes a
 # character, the other accepts at the end of the input.
-run _ Accept Set [] [] <- memberchk Accept Set.
+run _ Accept Set [] [] <- once (member Accept Set).
 run Edges Accept Set [C | S0] S <- step Edges Set C Next, Next != [], run Edges Accept Next S0 S.
 
 nfa_match Re Text <-

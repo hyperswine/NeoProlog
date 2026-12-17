@@ -427,7 +427,6 @@ solveGoalRaw env fuel st g0 =
         unbound@(Var _) -> [BranchError (InstantiationError unbound)]
         Atom "true" -> [Found st]
         Atom "fail" -> []
-        Atom "false" -> []
         Atom "nl" -> [Found (emit NewlineEvent st)]
         Atom "!" -> [Found st]
         Compound "$cut" [IntLit b] -> [Found st, CutMarker (fromIntegral b)]
@@ -439,7 +438,7 @@ solveGoalRaw env fuel st g0 =
         Compound "unify" [a, b] -> checked st (storeUnify store a b)
         Compound "equiv" [a, b] ->
           if deepWalk s a == deepWalk s b then [Found st] else []
-        Compound "neq" [a,b] | Just _ <- lookupPred ("coroutine.dif",2) (envProg env) -> solveGoal env fuel st (Compound "coroutine.dif" [a,b])
+        Compound "neq" [a,b] | Just _ <- lookupPred ("coroutine.std_coroutine_dif",2) (envProg env) -> solveGoal env fuel st (Compound "coroutine.std_coroutine_dif" [a,b])
         Compound "neq" [a, b] -> checked st (addDiseq a b store)
         Compound "is" [lhs, rhs] -> case evalArithSafe s rhs of
           Left err -> [BranchError err]
@@ -459,12 +458,8 @@ solveGoalRaw env fuel st g0 =
         Compound "reify" [relation, truth] -> reifyRelation st relation truth
         Compound "in" [x, r] -> inDomain st x r
         Compound "label" [l] -> labeling env st l
-        Compound "labeling" [l] -> labeling env st l
-        Compound "labeling" [options, l] -> case deepWalk s options of
-          Compound "cons" [Compound "min" [cost], Atom "nil"] -> labelMinimum st cost l
-          other -> [BranchError (TypeError "labeling options [min Cost]" other)]
+        Compound "$label_min" [cost, l] -> labelMinimum st cost l
         Compound "all_different" [l] -> allDifferent st l
-        Compound "all_distinct" [l] -> allDifferent st l
         -- control
         Compound "call" (p : args) ->
           let goal = case walk s p of
@@ -517,6 +512,9 @@ solveGoalRaw env fuel st g0 =
         Compound "findall" [tmpl, g, l] -> findAll env fuel st tmpl g l
         Compound "std_native_bagof" [tmpl, g, l] -> bagOf False env fuel st tmpl g l
         Compound "std_native_setof" [tmpl, g, l] -> bagOf True env fuel st tmpl g l
+        -- Labeling under minimize is branch and bound: each node is cut off
+        -- once its cost cannot beat the best so far, as on the Core.
+        Compound "minimize" [cost, g] | Compound "label" [l] <- walk s g -> labelMinimum st cost l
         Compound "minimize" [cost, g] -> minimizeGoal env fuel st cost g
         -- output
         Compound "write" [x] -> [Found (emit (WriteEvent (showValue (deepWalk s x))) st)]
@@ -1371,7 +1369,7 @@ evalTabled env fuel st0 p goal
           null (predDecls predicate)
             && not (predIsUnsafe (envProg env) predicate)
             && not (predIsDynamic (envProg env) predicate)
-        safeGoal _ (Atom name) | name `elem` ["true", "fail", "false"] = True
+        safeGoal _ (Atom name) | name `elem` ["true", "fail"] = True
         safeGoal _ (Compound "unify" [_, _]) = True
         safeGoal seen term = case functorOf term of
           Just key@(name, arity)

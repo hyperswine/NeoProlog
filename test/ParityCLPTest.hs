@@ -119,7 +119,7 @@ prop_bounded_reification_abs_and_distinct = withTests 300 . property $ do
           app "reify" [app "fd_lt" [x, y], truth],
           app "int_eq" [distance, app "abs" [app "minus" [x, y]]],
           app "fd_le" [distance, IntLit cap]
-        ] ++ [app "all_distinct" [list [x, y]] | distinct]
+        ] ++ [app "all_different" [list [x, y]] | distinct]
           ++ [app "label" [list [x, y, truth, distance]]]
       query = Query goals [("X", 0), ("Y", 1), ("B", 2), ("D", 3)] 4
       expected = sort
@@ -145,7 +145,7 @@ prop_bounded_branch_and_bound_model = withTests 300 . property $ do
           app "fd_le" [app "plus" [x, y], IntLit limit],
           app "int_eq" [cost, app "plus"
             [app "abs" [app "minus" [x, y]], app "mul" [IntLit factor, x]]],
-          app "labeling" [list [app "min" [cost]], list [x, y]]
+          app "minimize" [cost, app "label" [list [x, y]]]
         ]
       query = Query goals [("X", 0), ("Y", 1), ("Cost", 2)] 3
       solutions = [(a, b, abs (a - b) + factor * a)
@@ -200,15 +200,14 @@ prop_labeling_quirks_and_errors = unit $ do
   forM_
     [ "X in 1..3, label [X | Tail]?",
       "X in 1..3, label [wrapper X, ignored]?",
-      "X in 1..3, labeling [min X] [X | Tail]?",
-      "X in 1..3, labeling [min X] [wrapper X]?",
-      "X in 1..3, labeling [min X] [X, 0]?",
+      "X in 1..3, minimize X (label [X | Tail])?",
+      "X in 1..3, minimize X (label [wrapper X])?",
+      "X in 1..3, minimize X (label [X, 0])?",
       "label [X, Y]?",
-      "labeling [min X] [X, Y]?",
-      "X in 1..3, labeling [min Y] [X]?",
-      "X in 1..3, labeling [min bad] [X]?",
-      "X in 1..3, labeling [wrong X] [X]?",
-      "[X, Y] in 1..3, Cost #= 0, labeling [min Cost] [X, Y]?",
+      "minimize X (label [X, Y])?",
+      "X in 1..3, minimize Y (label [X])?",
+      "X in 1..3, minimize bad (label [X])?",
+      "[X, Y] in 1..3, Cost #= 0, minimize Cost (label [X, Y])?",
       "X in 1..3, all_different [X | Tail]?",
       "X in 1..3, reify Unknown B?",
       "X in 1..3, reify (X #< 2) bad?",
