@@ -103,3 +103,8 @@ exclude _ [] [].
 exclude F [X | Xs] Ys <- (call F X -> Ys = Zs ; Ys = [X | Zs]), exclude F Xs Zs.
 partition _ [] [] [].
 partition F [X | Xs] Yes No <- (call F X -> Yes = [X | Ys], No = Ns ; Yes = Ys, No = [X | Ns]), partition F Xs Ys Ns.
+
+# The string a text grammar describes, without printing it: the pure
+# counterpart of say. text (fmt "~w items" [3]) S gives S = "3 items".
+# Given S, the grammar parses it.
+text G S <- (nonvar S -> str_chars S Cs, phrase G Cs ; phrase G Cs, str_chars S Cs).

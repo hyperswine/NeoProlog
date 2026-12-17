@@ -66,7 +66,11 @@ report ->
   "Canonical 3x3 magic square: ", wr Sq, nl,
   "Total 3x3 magic squares:    ", wr Count, nl.
 
-> emit report?
 > magic3_canonical Result?
 > magic3_count Result?
 > findall Sq (magic3_clp Sq) Result?
+
+# `infera run examples/magic_square.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

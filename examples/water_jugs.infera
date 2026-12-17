@@ -85,7 +85,11 @@ report ->
   "Missionaries & Cannibals (11 trips): ", wr FirstMC, nl,
   "Water Jugs (5L/3L -> 4L in 6 steps): ", wr JugActs, nl.
 
-> emit report?
 > mc_plans Result?
 > shortest_jugs Result?
 > not (mc_walk 10 [3, 3, 0] [[3, 3, 0]] _)?
+
+# `infera run examples/water_jugs.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

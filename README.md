@@ -160,7 +160,7 @@ first X <- member X [a, b, c], !.
 ```
 
 Builtins: `true fail not once call phrase findall forall minimize`,
-effects `write writeln nl emit read_file phrase_from_file assert retract retractall`,
+dynamic facts `assert retract retractall`, debugging `note`, text `text`,
 DCG helpers `seq wr nl sp fmt padl padr`,
 type checks `var nonvar ground is_int is_float is_num is_str is_atom is_char is_list`,
 strings `str_concat str_length str_chars str_atom str_num str_upper str_lower`.
@@ -276,16 +276,24 @@ as division by zero is. Infinities are numbers.
   `;` and the selected arm of `->`; `call`, `not`, `once`, `findall` and an
   if-then-else condition have isolated cut scopes. The public lazy search
   stream retains compatible foreign-owner markers.
-* Output (`write`, `nl`, `emit`) is collected per answer and printed with it.
+* Queries are pure. Output and file reads are effects of `io` predicates,
+  which `infera run` starts; `note T` writes `T` to stderr at once, for
+  debugging, and is not part of any answer.
 
 ## Effects and pure IO
 
-Predicates are pure unless declared `unsafe`.  A clause of a predicate that
-is not `unsafe` may not use `write`/`writeln`/`print`/`nl`, `emit`,
-`read_file`/`phrase_from_file`, `assert`/`retract`/`retractall`, or cut, and
-may not call an effectful unsafe predicate; the program is rejected at load time with
-an `unsafe-call` error naming the fix.  Inline queries (`> ...?`) are the
-entry points and may do anything.
+There is one way to do IO: effect grammars in `io` predicates, started by
+`infera run` (which calls `main`) or by `:do GOAL` in the REPL. Queries are
+pure, so `infera query` can change nothing; a query that calls an effect or an
+`io` predicate is an `effect-in-query` error. `write`, `print`, `writeln`, `nl`
+as a goal, `emit` and `read_file` were removed in 3.0, and each is reported
+with its replacement.
+
+Predicates are otherwise pure unless declared `unsafe`. A clause of a
+predicate that is not `unsafe` may not use `assert`/`retract`/`retractall` or
+cut, and may not call an effectful unsafe predicate; the program is rejected
+at load time with an `unsafe-call` error naming the fix. Queries may use them:
+dynamic facts are reset for each query.
 
 `partial` acknowledges recursion the checker cannot prove total
 (`collatz : partial.`); `unsafe` does not. `partial-recursion` is a warning
@@ -307,9 +315,12 @@ rows [] -> [].
 rows [row N S | Rs] -> padr N 8, padl S 7, nl, rows Rs.
 line [row N S] -> seq Cs, " ", wr S, { str_chars NS Cs, str_atom NS N }.
 
-> emit (report [row alice 3, row bob 12])?          # print a grammar's text
-> phrase_from_file (file_rows Rows) "scores.txt"?   # parse a file
+> text (report [row alice 3, row bob 12]) S?        # a grammar's text, as a string
 > phrase (line R) "alice 3"?                        # parse a string, purely
+
+main : io.
+main _ -> say (report [row alice 3, row bob 12]),   # print it
+  phrase_from_file (file_rows Rows) "scores.txt".   # parse a file
 ```
 
 DCG helpers: `"literal"`, `seq Xs`, `wr Term`, `nl`, `sp`,

@@ -67,7 +67,7 @@ negativeCycles prog =
       Compound "minimize" [_, a] -> edges neg a
       Compound "call" (p : args) -> closure neg p (length args)
       Compound "phrase" (p : _) -> closure neg p 2
-      Compound f [p] | f `elem` ["emit", "say"] -> closure neg p 2
+      Compound f [p] | f == "say" -> closure neg p 2
       Compound f xs -> callee neg (f, length xs)
       Atom f -> callee neg (f, 0)
       _ -> []

@@ -128,11 +128,11 @@ prop_shipped_circuits = withTests 1 . property $ do
 prop_native_report :: Property
 prop_native_report = withTests 1 . property $ do
   program <- loadBreadboard
-  old <- reference program "emit (report tri)?"
-  new <- native program "emit (report tri)?"
+  old <- reference program "phrase (report tri) CsS, str_chars S CsS?"
+  new <- native program "phrase (report tri) CsS, str_chars S CsS?"
   oldAnswer <- one old
   newAnswer <- one new
-  let bytes = concatMap renderOutputEvent . answerOutput
+  let bytes = (\answer -> case lookup "S" (answerBindings answer) of Just (StrLit t) -> t; _ -> "")
   bytes newAnswer === bytes oldAnswer
   assert (not (null (bytes newAnswer)))
   -- Verify the report's constrained auxiliaries are ground independently of

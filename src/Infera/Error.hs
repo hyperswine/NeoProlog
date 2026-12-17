@@ -27,6 +27,13 @@ removedName key = case key of
   ("labeling", 2) -> Just "minimize Cost (label Vs)"
   ("memberchk", 2) -> Just "once (member X L)"
   ("dif", 2) -> Just "A != B"
+  ("write", 1) -> Just "say (wr T) in an io predicate, or note T to debug"
+  ("print", 1) -> Just "say (wr T) in an io predicate, or note T to debug"
+  ("writeln", 1) -> Just "say (wr T), say nl in an io predicate, or note T to debug"
+  ("nl", 0) -> Just "say nl in an io predicate"
+  ("emit", 1) -> Just "say G in an io predicate, or text G S"
+  ("read_file", 2) -> Just "open and phrase_from in an io predicate"
+  ("phrase_from_file", 2) -> Just "phrase_from_file G Path in an io predicate"
   _ -> Nothing
 
 -- | The message for a call that reaches no definition.

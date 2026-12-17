@@ -52,8 +52,12 @@ trip [Move | Moves] State ->
   trip Moves Next.
 report -> { shortest Moves }, "Shortest safe crossing:", nl, trip Moves [0,0,0,0].
 
-> emit report?
 > shortest Moves, replay Moves [0,0,0,0] [1,1,1,1]?
 # Both shortest plans, in search order; the regression test checks them by BFS.
 > findall Moves (crossing 7 Moves) Plans?
 > not (crossing 6 _)?
+
+# `infera run examples/river_crossing.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

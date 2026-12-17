@@ -1,5 +1,5 @@
 -- | The single registry shared by checking and the effect runner.
-module Infera.Effects (effectKeys, isEffect, effectViolations) where
+module Infera.Effects (effectKeys, isEffect, effectViolations, surfaceEffectIn, pureQueryMessage) where
 import Infera.Syntax
 import Infera.Program
 import qualified Data.IntMap.Strict as IM
@@ -12,6 +12,19 @@ effectKeys = [("open",5),("close",3),("say",3),("say",4),("say_to",4),("say_to",
   ("getenv",4),("now",3),("monotonic",3),("sleep",3),("random_seed",3),
   ("list_dir",4),("stat",4),("remove",4),("rename",5),("make_dir",4),("halt",3),
   ("handle_address",4)]
+-- | A goal written in surface syntax (without the world pair) that performs
+-- an effect or calls an io predicate.
+surfaceEffectIn :: Program -> Term -> Bool
+surfaceEffectIn p t=case t of
+  Compound name xs | (name,length xs+2) `elem` effectKeys -> True
+  Compound name xs | name `elem` [",",";","->"] ->any (surfaceEffectIn p) xs
+  _->case functorOf t of
+    Just(name,n)->nameHasFlag p name FlagIo && maybe False(const True)(lookupPred(name,n+2)p)
+    _->False
+
+pureQueryMessage :: String
+pureQueryMessage = "queries are pure: run effects in an io predicate with `infera run`, or with :do in the REPL"
+
 isEffect :: Term -> Bool
 isEffect t = maybe False (`elem` effectKeys) (functorOf t)
 

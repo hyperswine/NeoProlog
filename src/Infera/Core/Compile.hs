@@ -183,8 +183,8 @@ data Goal
   | -- | Verified std AVL operation (put/get), arguments and original body.
     GAssoc !Bool [Pattern] [Goal]
   | GCheck !Check Pattern
-  | -- | write (False) or writeln (True)
-    GWrite !Bool Pattern
+  | -- | @note T@: write T to stderr now, for debugging; not an effect
+    GNote Pattern
   | GNl
   | GError SolveError
   | -- | a leaf builtin evaluated by the reference implementation on
@@ -1758,7 +1758,6 @@ compileGoal ctx term = case term of
   Atom "true" -> pure GTrue
   Atom "fail" -> pure GFail
   Atom "!" -> pure GCut
-  Atom "nl" -> pure GNl
   Compound "$cut" [IntLit _] -> pure GCut
   Compound "," [_, _] -> GAnd <$> body term
   Compound ";" [Compound "->" [c, t], e] -> isolated ctx (GIf <$> body c <*> body t <*> (Just <$> body e))
@@ -1803,12 +1802,8 @@ compileGoal ctx term = case term of
   Compound "is_atom" [x] -> GCheck CkAtom <$> arg x
   Compound "is_char" [x] -> GCheck CkChar <$> arg x
   Compound "is_list" [x] -> GCheck CkList <$> arg x
-  Compound "write" [x] -> GWrite False <$> arg x
-  Compound "print" [x] -> GWrite False <$> arg x
-  Compound "writeln" [x] -> GWrite True <$> arg x
+  Compound "note" [x] -> GNote <$> arg x
   Compound "phrase" [nt, l] -> GPhrase <$> arg nt <*> arg l
-  Compound "phrase_from_file" [nt, path] -> GPhraseFile <$> arg nt <*> arg path
-  Compound "emit" [nt] -> GEmit <$> arg nt
   Compound "minimize" [cost, Compound "label" [vs]] -> compileGoal ctx (Compound "$label_min" [cost, vs])
   Compound "minimize" [cost, g] -> GMinimize <$> arg cost <*> isolated ctx (body g)
   Compound "assert" [t] -> GAssert <$> arg t
@@ -1867,12 +1862,12 @@ coreBuiltinGoal f n =
   (f, n) `elem` special || (f, n) `elem` leafBuiltins || f `elem` constraintBuiltins
   where
     special =
-      [ ("true", 0), ("fail", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
+      [ ("true", 0), ("fail", 0), ("!", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
         ("not", 1), ("once", 1), ("forall", 2), ("findall", 3), ("unify", 2), ("equiv", 2), ("neq", 2), ("is", 2),
         ("gt", 2), ("lt", 2), ("gte", 2), ("lte", 2), ("var", 1), ("nonvar", 1), ("ground", 1), ("is_int", 1),
         ("is_float", 1), ("is_num", 1), ("is_str", 1), ("is_atom", 1), ("is_char", 1), ("is_list", 1),
-        ("write", 1), ("print", 1), ("writeln", 1), ("emit", 1), ("minimize", 2), ("assert", 1), ("retract", 1),
-        ("retractall", 1), ("phrase", 2), ("phrase", 3), ("phrase_from_file", 2), ("phrase_from_file", 3)
+        ("note", 1), ("minimize", 2), ("assert", 1), ("retract", 1),
+        ("retractall", 1), ("phrase", 2), ("phrase", 3)
       ]
         ++ [("call", k) | k <- [1 .. 9]]
 
@@ -1923,11 +1918,11 @@ plainUserCall f n =
         || f == "call" || (f, n) `elem` special)
   where
     special =
-      [ ("true", 0), ("fail", 0), ("!", 0), ("nl", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
+      [ ("true", 0), ("fail", 0), ("!", 0), ("$cut", 1), (",", 2), (";", 2), ("->", 2),
         ("not", 1), ("once", 1), ("forall", 2), ("findall", 3), ("unify", 2), ("equiv", 2), ("neq", 2),
-        ("is", 2), ("gt", 2), ("lt", 2), ("gte", 2), ("lte", 2), ("phrase", 2), ("phrase_from_file", 2), ("minimize", 2) ]
+        ("is", 2), ("gt", 2), ("lt", 2), ("gte", 2), ("lte", 2), ("phrase", 2), ("minimize", 2) ]
         ++ [ (c, 1) | c <- [ "var", "nonvar", "ground", "is_int", "is_float", "is_num", "is_str", "is_atom", "is_char",
-                             "is_list", "write", "print", "writeln", "emit", "assert", "retract", "retractall" ] ]
+                             "is_list", "note", "assert", "retract", "retractall" ] ]
 
 -- | Builtins whose reference implementation is a pure function of their
 -- arguments (and the preloaded files): run through 'GLeaf'.
@@ -1936,7 +1931,7 @@ leafBuiltins =
   [ ("std_native_between",3), ("std_native_msort",2), ("std_native_sort",2), ("std_native_sort_by",4), ("std_native_bagof",3), ("std_native_setof",3), ("functor",3), ("arg",3), ("univ",2), ("copy_term",2), ("term_variables",2), ("compare",3), ("clause",2),
     ("str_concat", 3), ("str_length", 2), ("str_chars", 2), ("str_atom", 2), ("str_num", 2),
     ("str_upper", 2), ("str_lower", 2), ("str_lines", 2), ("term_str", 2), ("char_code", 2),
-    ("read_file", 2), ("fmt", 4), ("wr", 3), ("sp", 2), ("nl", 2), ("seq", 3), ("padl", 4), ("padr", 4)
+    ("fmt", 4), ("wr", 3), ("sp", 2), ("nl", 2), ("seq", 3), ("padl", 4), ("padr", 4)
   ]
 
 -- | Goals that post to or search the constraint store: also delegated to

@@ -89,13 +89,13 @@ wrong sort gives `sort error`, a failing `det` gives `determinism error`.
 2. **No exceptions.** No `catch`/`throw`. A goal succeeds, fails, or faults. Bugs (division by zero, unknown predicate,
    unbound arithmetic) are faults and cannot be caught: `(X is 1 / 0 -> a ; b)` is still an error. Expected problems are
    values: `ok H`, `err enoent`, `eof`.
-3. **Pure by default.** `write`, `nl`, `emit`, `read_file`, `assert`, `retract`, cut, and calls to effectful predicates need
-   `name : unsafe.` (error `unsafe-call`). Inline queries may do anything. Recursion that cannot be proved total is
-   acknowledged with `name : partial.` (`partial-recursion` is only a warning); `unsafe` no longer covers it.
+3. **Pure by default, and queries are pure.** Output and file reads exist only in `io` predicates (run by `infera run` or
+   `:do` in the REPL). `assert`, `retract`, cut, and calls to such predicates need `name : unsafe.` (error `unsafe-call`).
+   Recursion that cannot be proved total is acknowledged with `name : partial.` (`partial-recursion` is only a warning).
 4. **Undefined predicates and arities are errors**, reported by `check`. `not (p 1)` with no `p/1` faults. Predicates need `p
    : dynamic.` to have no clauses.
-5. **Output belongs to an answer.** Text written on a branch that later fails is discarded: `p X, writeln X, fail` prints
-   nothing. Output prints before bindings.
+5. **Effects never backtrack.** An `io` predicate runs its effects in order; failing after one is a fault. `note T` (stderr)
+   is the only output from pure code and prints on every branch it runs.
 6. Dynamic facts are solver state: undone on backtracking, reset for each query.
 
 ## Verified programs
@@ -159,7 +159,7 @@ main [Path] -> open (file Path) read R,
   ({ R = ok H } -> phrase_from H (whole Rows), close H, say (report Rows)
   ; { R = err Why } -> say_to stderr (fmt "~s: ~w\n" [Path, Why]), halt 1).
 
-> phrase (rows Rs) "ann 3\nbob 12\n", emit (report Rs)?
+> phrase (rows Rs) "ann 3\nbob 12\n", text (report Rs) S?
 ```
 
 It passes `check` with `partial-recursion` warnings on `rows`, `report`, `whole`.
@@ -178,9 +178,9 @@ It passes `check` with `partial-recursion` warnings on `rows`, `report`, `whole`
   Modes: `read write append update`, `binary M`.
 - DCG text helpers: `"lit"`, `wr T`, `nl`, `sp`, `seq Cs`, `fmt "~w ~d ~s ~a ~n" Args`, `padl T W`, `padr T W`. `~w` quotes
   strings; `~s` does not.
-- Outside `run`: `emit G` prints, `phrase G "text"` parses, both work in queries. `emit` takes a grammar, not a string
-  literal. In `infera FILE` mode, `read_file` and `phrase_from_file` preload literal paths; runtime paths need effect
-  grammars.
+- Queries are pure (`effect-in-query` error otherwise): `text G S` gives the string a grammar describes and `phrase G
+  "text"` parses. Print with `say G` in an `io` predicate under `infera run`, or `:do say G` in the REPL. `note T` writes
+  to stderr for debugging in pure code. `write`/`print`/`writeln`/`nl`/`emit`/`read_file` were removed in 3.0.
 
 Sockets/stdin examples: [wc](examples/wc.infera), [http_hello](examples/http_hello.infera), [chat](examples/chat.infera)
 (only `wc` was run while writing this file).

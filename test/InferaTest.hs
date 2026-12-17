@@ -276,7 +276,7 @@ prop_engine_arith_as_data = unit $ do
   assertAnswers evalFactProg "call factorial (1 + 2) R?" ["R = 6"]
   assertAnswers "" "X = 1 + 2?" ["X = 1 + 2"]
   assertAnswers "" "X = plus 1 2, Y is X?" ["X = 1 + 2, Y = 3"]
-  assertAnswers "" "write (1 + 2), nl?" ["1 + 2\n", "true."]
+  assertAnswers "" "text (wr (1 + 2)) S?" ["S = \"1 + 2\""]
   assertAnswers derivProg "d (plus 1 2) x D?" ["D = 0 + 0"]
   assertAnswers derivProg "d (plus x 2) x D?" ["D = 1 + 0"]
   assertAnswers derivProg "d (mul x x) x D?" ["D = 1 * x + x * 1"]
@@ -422,8 +422,16 @@ prop_engine_dcg = unit $ do
 
 prop_engine_output :: Property
 prop_engine_output = unit $ do
-  assertAnswers "" "write hello, nl, write 42?" ["hello\n42", "true."]
-  assertAnswers "" "write \"str\"?" ["str", "true."]
+  -- 3.0: output is an io effect; text gives a grammar's text purely.
+  assertAnswers "" "text (wr hello) S?" ["S = \"hello\""]
+  assertAnswers "" "text (wr \"str\") S?" ["S = \"str\""]
+  assertAnswers "ab -> \"a\", (\"b\" ; \"c\")." "text ab \"ac\"?" ["true."]
+  -- removed names are check errors, and faults when a query reaches them
+  removed <- evalIO (checkSource "w.infera" "p X <- writeln X." [])
+  assert (any (\d -> diagnosticCode d == "removed-name" && "writeln/1 was removed" `isInfixOf` diagnosticMessage d) removed)
+  assertErrorContains "p X <- writeln X." "p 1?" "writeln/1 was removed"
+  -- note writes to stderr and is allowed in pure code
+  assertAnswers "p X <- note X, X > 0." "p 3?" ["true."]
 
 prop_engine_strings :: Property
 prop_engine_strings = unit $ do
@@ -634,12 +642,12 @@ prop_infer_alias_guard_is_sound = unit $ do
 
 prop_effects_require_unsafe :: Property
 prop_effects_require_unsafe = unit $ do
-  let bad = "log X <- write X."
+  let bad = "seen : dynamic.\nlog X <- assert (seen X)."
   case loadProgramText bad of
     Left err -> assert ("unsafe-call" `isInfixOf` err && "log : unsafe" `isInfixOf` err)
     Right _ -> failure
   -- effects propagate: calling an unsafe predicate needs unsafe too
-  case loadProgramText "log : unsafe.\nlog X <- write X.\np X <- log X." of
+  case loadProgramText "seen : dynamic.\nlog : unsafe.\nlog X <- assert (seen X).\np X <- log X." of
     Left err -> assert ("p/1 is not declared unsafe" `isInfixOf` err)
     Right _ -> failure
   -- cut is an effect; if-then-else is not
@@ -648,8 +656,8 @@ prop_effects_require_unsafe = unit $ do
     Right _ -> failure
   assertAnswers "sign N S <- (N > 0 -> S = pos ; S = other)." "sign 1 S?" ["S = pos"]
   -- declared unsafe predicates may do anything; queries are entry points
-  assertAnswers "log : unsafe.\nlog X <- write X, nl." "log hi?" ["hi\n", "true."]
-  assertAnswers "" "write direct, nl?" ["direct\n", "true."]
+  assertAnswers "seen : dynamic.\nlog : unsafe.\nlog X <- assert (seen X)." "log hi, seen X?" ["X = hi"]
+  assertAnswers "seen : dynamic." "assert (seen 1), seen X?" ["X = 1"]
   -- the checker reports the same thing with a position
   ds <- evalIO (checkSource "gate.infera" bad [])
   map diagnosticCode ds === ["unsafe-call"]
@@ -665,15 +673,15 @@ prop_dcg_output = unit $ do
             "report X -> fmt \"x=~d (~w) ~s~n\" [X, foo X, \"ok\"].",
             "parse_greeting Name -> \"Hello, \", seq Cs, \"!\", nl, { str_chars S Cs, str_atom S Name }."
           ]
-  assertAnswers prog "emit (greeting world)?" ["Hello, world!\n", "true."]
-  assertAnswers prog "emit (table [r alice 3, r bob 12])?" ["alice    3\nbob     12\n", "true."]
-  assertAnswers prog "emit (report 7)?" ["x=7 (foo 7) ok\n", "true."]
+  assertAnswers prog "text (greeting world) S?" ["S = \"Hello, world!\\n\""]
+  assertAnswers prog "text (table [r alice 3, r bob 12]) S?" ["S = \"alice    3\\nbob     12\\n\""]
+  assertAnswers prog "text (report 7) S?" ["S = \"x=7 (foo 7) ok\\n\""]
   assertAnswers prog "phrase (parse_greeting X) \"Hello, bob!\\n\"?" ["X = bob"]
   assertAnswers "" "phrase (seq Xs) \"abc\"?" ["Xs = ['a', 'b', 'c']"]
   assertAnswers "" "seq [X] [a, b] R?" ["X = a, R = [b]"]
   assertAnswers "" "term_str (f a 1) S?" ["S = \"f a 1\""]
   assertAnswers "" "'a' < 'b', \"ab\" < \"b\", char_code 'A' N?" ["N = 65"]
-  assertErrorContains "" "emit (fmt \"~d\" [a])?" "integer for ~d"
+  assertErrorContains "" "text (fmt \"~d\" [a]) S?" "integer for ~d"
 
 prop_dynamic_facts :: Property
 prop_dynamic_facts = unit $ do
@@ -695,29 +703,10 @@ prop_dynamic_facts = unit $ do
 
 prop_read_file :: Property
 prop_read_file = unit $ do
-  tmp <- evalIO getTemporaryDirectory
-  let dataPath = tmp </> "infera_scores.txt"
-      prog =
-        unlines
-          [ "rows [N | Ns] -> digits N, nl, rows Ns.",
-            "rows [] -> [].",
-            "digits N -> { N in 0..9 }, [C], { char_code C Code, N is Code - 48 }.",
-            "total : unsafe.",
-            "total T <- phrase_from_file (rows Ns) \"" ++ dataPath ++ "\", sum Ns T.",
-            "sum [] 0.",
-            "sum [X | Xs] S <- sum Xs S1, S is S1 + X.",
-            "> total T?"
-          ]
-  evalIO (writeFile dataPath "3\n4\n5\n")
-  res <- evalIO (loadSource prog)
-  case res of
-    Left err -> annotate err >> failure
-    Right (p, [q]) -> map showAnswer (summaryAnswers (solveAll p q)) === ["T = 12"]
-    Right _ -> failure
-  -- total/1 is pure in the sense of the gate? No: file reads are effects.
-  case loadProgramText "peek S <- read_file \"x\" S." of
-    Left err -> assert ("read_file/2 performs an effect" `isInfixOf` err)
-    Right _ -> failure
+  -- 3.0: files are read only by io predicates (general_purpose.py runs them).
+  assertErrorContains "peek S <- read_file \"x\" S." "peek S?" "read_file/2 was removed"
+  ds <- evalIO (checkSource "f.infera" "rows [] -> [].\ntotal Ns <- phrase_from_file (rows Ns) \"x\"." [])
+  assert (any (\d -> diagnosticCode d == "removed-name" && "phrase_from_file/2 was removed" `isInfixOf` diagnosticMessage d) ds)
 
 prop_infer_tabling_defaults :: Property
 prop_infer_tabling_defaults = unit $ do
@@ -727,8 +716,9 @@ prop_infer_tabling_defaults = unit $ do
         [ "edge a b.",
           "path X Y <- path X Z, edge Z Y.",
           "path X Y <- edge X Y.",
+          "seen : dynamic.",
           "noisy : unsafe.",
-          "noisy N <- write N, noisy N.",
+          "noisy N <- assert (seen N), noisy N.",
           "quiet : notable.",
           "quiet X <- quiet X.",
           "forced : table (any: <=).",
@@ -778,11 +768,6 @@ prop_tabling_memoises = unit $ do
             "fib N F <- N > 1, N1 is N - 1, N2 is N - 2, fib N1 F1, fib N2 F2, F is F1 + F2."
           ]
   assertAnswers prog "fib 40 F?" ["F = 102334155"]
-
-prop_tabling_keeps_output :: Property
-prop_tabling_keeps_output = unit $ do
-  let prog = "count : table unsafe (int: <=).\ncount 0 <- write done.\ncount N <- N > 0, N1 is N - 1, count N1."
-  assertAnswers prog "count 2?" ["done", "true."]
 
 prop_notable_generator_streams :: Property
 prop_notable_generator_streams = unit $ do
@@ -849,7 +834,7 @@ prop_minimize = unit $ do
   assertAnswers "" "minimize X (X = 3 ; X = 1 ; X = 2)?" ["X = 1"]
   assertAnswers "" "minimize X fail?" ["false."]
   assertAnswers "choice 1 first. choice 1 second." "minimize C (choice C P)?" ["C = 1, P = first"]
-  assertAnswers "" "minimize X ((X = 2 ; X = 1), write X)?" ["1", "X = 1"]
+  assertAnswers "" "minimize X ((X = 2 ; X = 1), Y = X)?" ["X = 1, Y = 1"]
   assertAnswers "" "minimize X ((X = 2 ; X = 1), !), (Y = a ; Y = b)?" ["X = 2, Y = a", "X = 2, Y = b"]
   assertErrorContains "" "minimize X (X = 1 ; X is 1 / 0)?" "division by zero"
   assertErrorContains "" "minimize X true?" "not sufficiently instantiated"
@@ -941,11 +926,11 @@ prop_breadboard_optimization = unit $ do
       summaryExhausted expected === False
       length (summaryAnswers actual) === 1
       map showAnswer (summaryAnswers actual) === map showAnswer (summaryAnswers expected)
-      let reported = solve ("emit (report " ++ circuit ++ ")?")
+      let reported = solve ("text (report " ++ circuit ++ ") S?")
       summaryErrors reported === []
       summaryExhausted reported === False
       length (summaryAnswers reported) === 1
-      assert (any (isInfixOf "Breadboard" . concatMap renderOutputEvent . answerOutput) (summaryAnswers reported))
+      assert (any (isInfixOf "Breadboard" . showAnswer) (summaryAnswers reported))
     ) ["rc", "div", "tri"]
 
 -- ---------------------------------------------------------------------------
@@ -1027,7 +1012,6 @@ inferaGroup =
       ("infer tabling defaults", prop_infer_tabling_defaults),
       ("tabling left recursion", prop_tabling_left_recursion),
       ("tabling memoises", prop_tabling_memoises),
-      ("tabling keeps output", prop_tabling_keeps_output),
       ("notable generator streams", prop_notable_generator_streams),
       ("indexing candidates", prop_indexing_candidates),
       ("clp basic", prop_clp_basic),

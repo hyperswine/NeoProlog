@@ -61,6 +61,10 @@ report ->
   wr Moves, nl,
   "Total 8-jump winning sequences to hole 2: ", wr Count, nl.
 
-> emit report?
 > peg_solution Result?
 > peg_solution_count Result?
+
+# `infera run examples/peg_solitaire.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

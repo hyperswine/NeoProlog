@@ -222,8 +222,12 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert not [d for d in check("grid_row _ -> [].\ngrid [] -> [].\ngrid [Row | Rows] -> grid_row Row, nl, grid Rows.\n", success=True)
                 if d["severity"] == "error"]
     assert not [d for d in check("best_so_far : dynamic.\n", success=True) if d["severity"] == "error"]
-    rows = check("say <- nl.\n", "unsafe-call")
+    rows = check("f : dynamic.\nsay <- retractall (f _).\n", "unsafe-call")
     assert any("say : unsafe." in d["message"] for d in rows), rows
+    # 3.0: output builtins are removed, and queries are pure.
+    rows = check("p X <- writeln X.\n", "removed-name")
+    assert any("say (wr T)" in d["message"] for d in rows), rows
+    check('main : io.\nmain _ -> say "hi".\n> main []?\n', "effect-in-query")
 
     examples = Path(__file__).resolve().parent.parent / "examples"
     for example in sorted(examples.glob("*.infera")):
@@ -238,7 +242,8 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             assert result.returncode == 0 and not errors, (example, result, errors)
     print("Shipped-example diagnostics acceptance passed")
 
-    # The classic example programs print the answers their comments describe.
+    # The classic example programs print the answers their comments describe:
+    # answers from `infera query`, reports from `infera run` (main).
     # Timetable checks avoid the exact slots, which depend on labeling order.
     classics = {
         "queens.infera": ["Qs = [2, 4, 6, 1, 3, 5]", "N = 92, F = 12",
@@ -291,8 +296,14 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
                                 capture_output=True, text=True, timeout=120)
         output = result.stdout + result.stderr
         assert result.returncode == 0 and "Error" not in output and "raised an error" not in output, (name, result)
-        missing = [text for text in expected if text not in result.stdout]
-        assert not missing, (name, missing, result.stdout)
+        stdout = result.stdout
+        if "\nmain : io." in (examples / name).read_text():
+            ran = subprocess.run([binary, "run", str(examples / name)], cwd=examples.parent, input="",
+                                 capture_output=True, text=True, timeout=120)
+            assert ran.returncode == 0, (name, ran)
+            stdout += ran.stdout
+        missing = [text for text in expected if text not in stdout]
+        assert not missing, (name, missing, stdout)
     print("Classic example answers acceptance passed")
 
     # Imports are paths relative to the importing file, so a copied project

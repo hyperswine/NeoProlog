@@ -190,10 +190,6 @@ prop_tabling_fallback_observations = unit $ do
   errors <- compareTables (unlines
     ["p X <- p X.", "p answer.", "p X <- missing X."]) "p Result?"
   summaryErrors errors === [UnknownPredicate ("missing", 1)]
-  outputs <- compareTables (unlines
-    ["p : table unsafe.", "p X <- p Y, X = Y.", "p answer <- write seen."])
-    "p Result?"
-  map answerOutput (summaryAnswers outputs) === [[WriteEvent "seen"]]
   cut <- compareTables (unlines
     ["p : table unsafe.", "p X <- p Y, !, X = Y.", "p first.", "p second."])
     "p Result?"
@@ -230,6 +226,6 @@ tablingGroup = Group "incremental tabling"
    ("delta tables retain structured aliases and open answers", prop_delta_structured_aliases),
    ("delta suffix helpers retain inferred conditional determinism", prop_delta_inferred_suffix_contract),
    ("mutual nonlinear different-variant and CLP fallback", prop_tabling_fallback_shapes),
-   ("tabling fallback retains errors output and cuts", prop_tabling_fallback_observations),
+   ("tabling fallback retains errors and cuts", prop_tabling_fallback_observations),
    ("delta fallback retains resolution exhaustion", prop_delta_resolution_exhaustion),
    ("delta tables retain iteration exhaustion", prop_delta_iteration_exhaustion)]

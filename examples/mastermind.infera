@@ -85,7 +85,11 @@ report ->
   "Candidates after 2 clues: ", wr Count2, nl,
   "Deduced secret code:      ", wr Secret, nl.
 
-> emit report?
 > findall S (sample_secret S) Result?
 > partial_count Result?
 > score [3, 5, 2, 6] [3, 6, 3, 2] Bulls Cows?
+
+# `infera run examples/mastermind.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

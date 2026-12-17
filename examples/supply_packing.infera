@@ -50,9 +50,13 @@ report Capacity Budget ->
   supplies Plan,
   "weight: ", wr Weight, "  price: ", wr Price, "  value: ", wr Value, nl.
 
-> emit (report 10 8)?
 > best_pack 10 8 Plan Weight Price Value, totals Plan Weight Price Value?
 # Empty capacity is feasible: taking nothing is the optimum.
 > best_pack 0 0 Plan Weight Price Value?
 # A required radio is impossible in a three-unit carrying capacity.
 > not (packing_model 3 8 [take water _,take food _,take radio 1,take blanket _] Vars _ _ _, label Vars)?
+
+# `infera run examples/supply_packing.infera` prints the reports.
+main : io.
+main _ ->
+  say (report 10 8).

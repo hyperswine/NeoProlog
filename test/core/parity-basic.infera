@@ -43,7 +43,7 @@ sq X Y <- Y is X * X.
 > 3.5 > 2, 1.0 = 1.0, a < b?
 > fact Z 1?
 > findall X (mem X [1, 2, 3], X > 1) L, len L N?
-> writeln hello, X = done?
+> text (wr hello) S, X = done?
 > not (X = 1), X = 2?
 > forall (mem X [1, 2]) (X > 0)?
 > fact a 1?

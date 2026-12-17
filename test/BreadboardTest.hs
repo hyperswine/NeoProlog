@@ -31,6 +31,10 @@ solve prog text = do
   summaryExhausted result === False
   pure result
 
+-- The text a report query bound to S.
+reportText :: Answer -> String
+reportText = (\answer -> case lookup "S" (answerBindings answer) of Just (StrLit t) -> t; _ -> "")
+
 binding :: String -> Answer -> PropertyT IO Term
 binding name answer = maybe (annotateShow answer >> failure) pure (lookup name (answerBindings answer))
 
@@ -186,9 +190,9 @@ prop_standard_acceptance = withTests 1 $ property $ do
         other -> annotateShow other >> failure
     ) ["rc", "div", "tri"]
   -- Exercise the shipped reporting path, which must observe a ground optimum.
-  rendered <- solve prog "emit (report tri)?"
+  rendered <- solve prog "phrase (report tri) CsS, str_chars S CsS?"
   case summaryAnswers rendered of
-    [answer] -> assert (not (null (answerOutput answer)))
+    [answer] -> assert (not (null (reportText answer)))
     other -> annotateShow other >> failure
 
 data FlexPlaced = FlexPlaced Term Term Term Integer Integer Integer Integer Integer Integer Integer
@@ -266,9 +270,9 @@ prop_flexible_placement = withTests 1 $ property $ do
           assert (validFlexPlacement 7 11 fps js)
         other -> annotateShow other >> failure
     ) [("par_flip" :: String, 0 :: Int), ("par_diode", 0), ("anti_diode", 1), ("ladder6", 0), ("tri", 1)]
-  rendered <- solve prog "emit (report_flex anti_diode), emit (report_flex ladder6)?"
+  rendered <- solve prog "phrase (report_flex anti_diode) CsS, str_chars S CsS, phrase (report_flex ladder6) CsS2, str_chars S2 CsS2?"
   case summaryAnswers rendered of
-    [ans] -> assert (not (null (answerOutput ans)))
+    [ans] -> assert (not (null (reportText ans)))
     other -> annotateShow other >> failure
 
 breadboardGroup :: Group

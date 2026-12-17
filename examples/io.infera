@@ -2,21 +2,24 @@
 #
 # Infera predicates are pure: they describe relations.  Text is produced by
 # DCGs (grammars that describe a character list) and consumed by DCGs that
-# parse one.  Effects happen only at the edges:
+# parse one.  Effects happen only in io predicates, which `infera run` starts:
 #
-#   emit NT                      print the text described by NT        (effect)
-#   phrase_from_file NT "path"   parse a file with NT                  (effect)
-#   read_file "path" S           the whole file as a string            (effect)
-#   phrase NT "text"             parse a string (pure)
+#   say NT                       print the text described by NT        (io)
+#   phrase_from_file NT "path"   parse a file with NT                  (io)
+#   open (file "path") read R    a handle to parse with phrase_from    (io)
+#   text NT S                    the text described by NT, a string    (pure)
+#   phrase NT "text"             parse a string                        (pure)
 #
-# Effects are allowed in inline queries (`> ...?`) and in predicates declared
-# `unsafe`; anywhere else the program is rejected when it is loaded.
+# Queries are pure, so `infera query` can change nothing: it answers the
+# queries below.  `infera run` calls main.  In the REPL, `:do say leader`
+# runs one effect.
 #
 # DCG helpers (all pure):
 #   "literal"   wr Term   nl   sp   seq List   fmt "~w ~d ~s ~a ~n" Args
 #   padl Term Width   padr Term Width
 #
-# Run from the repository root:  infera query examples/io.infera
+# Run from the repository root:  infera run examples/io.infera
+#                                infera query examples/io.infera
 
 # ─── Writing: a report is a grammar for its own text ─────────────────────────
 
@@ -68,8 +71,13 @@ length [_ | T] N <- length T N1, N is N1 + 1.
 
 # ─── Demo ────────────────────────────────────────────────────────────────────
 
-> emit (report [row alice 3, row bob 12])?
+> text (report [row alice 3, row bob 12]) S?
 > phrase (file_rows Rows) "carol 7\ndave 10\n"?
-> phrase_from_file (file_rows Rows) "examples/scores.txt", emit (report Rows)?
-> emit leader, record alice 3, record bob 12, record carol 7, emit leader?
-> read_file "examples/scores.txt" S, str_lines S Lines, length Lines N?
+> record alice 3, record bob 12, record carol 7, text leader S?
+> text (report [row alice 3, row bob 12]) S, str_lines S Lines, length Lines N?
+
+main : io.
+main _ ->
+  say (report [row alice 3, row bob 12]),
+  phrase_from_file (file_rows Rows) "examples/scores.txt", say (report Rows),
+  say leader, { record alice 3, record bob 12, record carol 7 }, say leader.

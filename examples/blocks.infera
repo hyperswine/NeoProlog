@@ -172,11 +172,15 @@ tallest [T | Ts] H0 H <- length T N, H1 is max H0 N, tallest Ts H1 H.
 # ── Demo ─────────────────────────────────────────────────────────────────────
 
 > problem sussman Start Goal, plan Start Goal Moves?
-> emit (solution sussman)?
-> emit (solution invert)?
-> emit (solution trade)?
 # Every arrangement of n blocks is reachable from every other: 13 states for
 # three blocks, 73 for four and 501 for five.
 > states [on a table, on b table, on c table] N?
 > states [on a table, on b table, on c table, on d table] N?
 > problem invert Start _, states Start N?
+
+# `infera run examples/blocks.infera` prints the reports.
+main : io.
+main _ ->
+  say (solution sussman),
+  say (solution invert),
+  say (solution trade).

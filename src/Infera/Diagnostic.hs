@@ -12,7 +12,7 @@ import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust)
 import Infera.Error (removedName, showPredKey, unknownPredicateMessage)
 import Infera.Arith (arithOps, evalArithSafe)
-import Infera.Effects (effectKeys, effectViolations)
+import Infera.Effects (effectKeys, effectViolations, pureQueryMessage, surfaceEffectIn)
 import Infera.Infer (builtinDet)
 import Infera.Module (builtinClash, hasOldExtension, loadLocatedFile, loadLocatedWithSources, oldExtensionMessage)
 import Infera.Infer (inferProgram, groundDependencies)
@@ -204,7 +204,9 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
           ++ headSort item cl ++ effects item cl ++ performance item cl
       -- Query variables are answer variables: a variable used once names an
       -- answer to report, so it is never a singleton mistake.
-      TLQuery q -> calls item (queryGoals q) ++ labelingHints item [] (queryGoals q)
+      TLQuery q
+        | any (surfaceEffectIn inferred) (queryGoals q) -> [emit item Error "effect-in-query" pureQueryMessage]
+        | otherwise -> calls item (queryGoals q) ++ labelingHints item [] (queryGoals q)
       TLDecl d ->
         let key = (declName d, length (declArgs d))
             flagsOnly = null (declArgs d) && declDet d == Nothing

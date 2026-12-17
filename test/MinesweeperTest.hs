@@ -116,10 +116,10 @@ prop_dense_acceptance = withTests 1 $ property $ do
       first === repeated
       first /== second
     _ -> failure
-  rendered <- solve prog "emit (show_seeded 10 10 50 [window 2 2 2] 42)?"
+  rendered <- solve prog "phrase (show_seeded 10 10 50 [window 2 2 2] 42) CsS, str_chars S CsS?"
   case summaryAnswers rendered of
     [answer] -> do
-      let rows = lines (concatMap renderOutputEvent (answerOutput answer))
+      let rows = lines ((\answer -> case lookup "S" (answerBindings answer) of Just (StrLit t) -> t; _ -> "") answer)
       length rows === 10
       length (filter (== '*') (concat rows)) === 50
     other -> annotateShow other >> failure

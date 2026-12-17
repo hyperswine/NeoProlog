@@ -293,16 +293,20 @@ reverse_onto [X | Xs] Acc R <- reverse_onto Xs [X | Acc] R.
 
 # ── Demo ─────────────────────────────────────────────────────────────────────
 
-> emit (proposals leads)?
-> emit (proposals follows)?
 > gale_shapley leads Pairs _, stable Pairs, lead_optimal Pairs, follow_pessimal Pairs?
 > findall P (stable_pairing P) All, length All N?
-> emit lattice?
 # Swapping two partners of a stable pairing produces a blocking pair.
 > gale_shapley leads [pair L1 F1, pair L2 F2 | Rest] _, blocks [pair L1 F2, pair L2 F1 | Rest] L F?
-> emit electives?
 > fair_admission?
 # Seats handed out first come, first served are not stable: cara, eli and
 # gus would each rather have robotics, which ranks them above ana and ben.
 > envy [roster robotics [seat ana [], seat ben []], roster drama [seat cara [], seat dev []],
         roster debate [seat eli []], roster choir [seat fay [], seat gus []]] S robotics?
+
+# `infera run examples/stable_matching.infera` prints the reports.
+main : io.
+main _ ->
+  say (proposals leads),
+  say (proposals follows),
+  say lattice,
+  say electives.

@@ -296,7 +296,10 @@ reverse_onto [X | Xs] Acc R <- reverse_onto Xs [X | Acc] R.
 
 # ── Demo ─────────────────────────────────────────────────────────────────────
 
-> emit (report none)?
-> emit (report careless)?
-> emit (report readers_first)?
-> emit (report turnstile)?
+# `infera run examples/database_access.infera` prints the reports.
+main : io.
+main _ ->
+  say (report none),
+  say (report careless),
+  say (report readers_first),
+  say (report turnstile).

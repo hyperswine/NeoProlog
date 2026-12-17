@@ -37,6 +37,10 @@ Releases before 3.0 are described on
 | `findall Z G L` gave `L = [Z, Z]` (the caller's variable in every answer) | each answer is a copy: `L = [_0, _1]` |
 | `X #= rat 5 2`, `X #= 2.5` stayed as a constraint that could never hold | a sort error: CLP(Z) expects an integer |
 | a float result of NaN (`I - I` for an infinite `I`) | an arithmetic error, like division by zero |
+| `write T`, `print T`, `writeln T`, `nl` in a predicate | `say (wr T)`, `say nl` in an `io` predicate; `note T` writes to stderr for debugging |
+| `> emit (report X)?` | `main` with `say (report X)`, run by `infera run`; or `> text (report X) S?` |
+| `read_file "p" S`, `phrase_from_file G "p"` in a query or pure predicate | `open` and `phrase_from`, or `phrase_from_file`, in an `io` predicate |
+| a query calling an `io` predicate ran its effects | `effect-in-query` error; `:do GOAL` in the REPL runs it |
 | converting by hand | `python3 scripts/convert-to-3.py PATH...` does the mechanical parts |
 | `boolean:attr_unify_hook` | `boolean.attr_unify_hook` |
 | a module's names reached through another import | import the module where it is used: imports are not transitive |
@@ -65,6 +69,11 @@ Releases before 3.0 are described on
   a float, a string, a compound that is not arithmetic) is a sort error, as
   binding a constrained variable to one already was.
 - **NaN is an arithmetic error.** Infinities stay numbers.
+- **One way to do IO.** Queries are pure; output and file reads are effects
+  of `io` predicates, started by `infera run` or `:do` in the REPL. `text G
+  S` gives a grammar's text as a string, and `note T` writes to stderr for
+  debugging. The 20 examples that printed from queries have a `main`, which
+  prints what the queries printed.
 - **`partial`** acknowledges recursion that is not proved total, which `unsafe`
   used to cover. `unsafe` keeps cut, dynamic facts and output. Unnecessary
   markers are reported as `unnecessary-unsafe` and `unnecessary-partial`.
@@ -114,6 +123,8 @@ Releases before 3.0 are described on
   `infera:internal`, which only this package's executable, tests and
   benchmarks use.
 
+- `write`, `print`, `writeln`, `nl` as a goal, `emit`, `read_file` and
+  `phrase_from_file` outside `io`: each is an error naming its replacement.
 - `false`, `all_distinct`, `labeling`, `memberchk` and `dif`, which repeated
   `fail`, `all_different`, `label`, `once (member ..)` and `!=`. Each is an
   error naming its replacement (`removed-name` in `check`), and the names are

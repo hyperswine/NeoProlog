@@ -11,10 +11,9 @@ const { namespaceOf } = require('./modules')
 const BUILTIN_DOCS = {
   true: 'Always succeeds.',
   fail: 'Always fails.',
-  nl: '`nl` writes a newline (effect: needs `unsafe` inside predicates). In a DCG, `nl` instead matches or constructs a newline purely.',
-  write: '`write Term` — writes Term (strings without quotes).',
-  writeln: '`writeln Term` — writes Term followed by a newline.',
-  print: '`print Term` — same as `write`.',
+  nl: '`nl` in a DCG matches or constructs a newline. To print one, `say nl` in an `io` predicate.',
+  note: '`note Term` — writes `note: Term` to stderr when it runs, for debugging. Not part of any answer; allowed in pure code.',
+  text: '`text NT S` — S is the string the DCG NT describes; given S, NT parses it. Pure: print with `say NT` in an `io` predicate.',
   call: '`call Goal Args...` — calls Goal with extra arguments appended. Cuts inside are local.',
   not: '`not Goal` — negation as failure.',
   once: '`once Goal` — commits to the first solution of Goal.',
@@ -73,9 +72,7 @@ const BUILTIN_DOCS = {
   '#<=': '`A #<= B` — CLP(Z) integer less-than-or-equal. Both operands may be expressions containing unbound variables; propagation narrows their domains.\n\nExample: `X in 1..5, X #<= 2, label [X]` yields `X = 1` and `X = 2`.',
   '#>=': '`A #>= B` — CLP(Z) integer greater-than-or-equal. Both operands may be expressions containing unbound variables; propagation narrows their domains.\n\nExample: `X in 1..5, X #>= 4, label [X]` yields `X = 4` and `X = 5`.',
   '!': '`!` — cut: commits to the current clause and the choices made so far. Needs an `unsafe` declaration.',
-  emit: '`emit NT` — prints the text described by DCG NT (first solution). Effect: needs `unsafe` outside queries.',
-  read_file: '`read_file "path" S` — S is the contents of the file (a string literal path, read at load time). Effect.',
-  phrase_from_file: '`phrase_from_file NT "path"` — parses the file with DCG NT. Effect.',
+  phrase_from_file: '`phrase_from_file NT "path"` — in an `io` predicate, parses the file with DCG NT.',
   assert: '`assert Fact` — adds a fact of a `dynamic` predicate (per branch). Effect.',
   retract: '`retract Fact` — removes a matching dynamic fact. Effect.',
   retractall: '`retractall Pattern` — removes every matching dynamic fact. Effect.',
@@ -126,7 +123,7 @@ const FLAG_WORDS = ['table', 'notable', 'index', 'noindex', 'unsafe', 'partial',
 const SORT_WORDS = ['int', 'float', 'num', 'str', 'char', 'atom', 'any', 'list']
 const DIRECTIVES = new Set(['import', 'table', 'notable', 'index', 'noindex', 'noprelude'])
 
-const KEYWORD_ATOMS = new Set(['true', 'fail', 'nl', 'not', 'once', 'call', 'forall', 'findall', 'minimize', 'write', 'writeln', 'print', 'phrase', 'is', 'in', 'label', 'import'])
+const KEYWORD_ATOMS = new Set(['true', 'fail', 'nl', 'not', 'once', 'call', 'forall', 'findall', 'minimize', 'note', 'phrase', 'is', 'in', 'label', 'import'])
 
 // Standard-library names are available without a user declaration. These
 // entries provide completion/hover; the compiler owns their signatures.
@@ -147,8 +144,7 @@ const BUILTIN_PREDICATES = new Set(Object.keys(BUILTIN_DOCS).filter(k => /^[a-z]
 // Styling metadata, mirrored from Infera.Purity.impureBuiltinKeys. The test
 // suite checks agreement; the compiler still owns effect validation.
 const IMPURE_BUILTIN_KEYS = new Set([
-  'write/1', 'writeln/1', 'print/1', 'nl/0', 'emit/1', 'read_file/2',
-  'phrase_from_file/2', 'assert/1', 'retract/1', 'retractall/1', '!/0'
+  'assert/1', 'retract/1', 'retractall/1', '!/0'
 ])
 
 // ─── Semantic token legend ─────────────────────────────────────────────────────
@@ -459,8 +455,7 @@ function collectGoal(seg, ctx, dcg) {
   }
   if (first.text === 'call' && groups.length) {
     collectCallable(groups[0], ctx, groups.length - 1 + (dcg ? 2 : 0))
-  } else if (!dcg && ((['phrase', 'phrase_from_file'].includes(first.text) && groups.length === 2)
-    || (first.text === 'emit' && groups.length === 1))) {
+  } else if (!dcg && ['phrase', 'text'].includes(first.text) && groups.length === 2) {
     collectCallable(groups[0], ctx, 2)
   }
 }

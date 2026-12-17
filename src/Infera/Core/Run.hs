@@ -942,7 +942,7 @@ goalName g = case g of
   GRetract _ -> "retract"; GRetractAll _ -> "retractall"; GMinimize _ _ -> "minimize"; GCallDyn _ _ _ -> "calldyn"
   GAnd _ -> "and"; GUnify _ _ -> "unify"; GEquiv _ _ -> "equiv"; GNeq _ _ -> "neq"; GIs _ _ _ -> "is"; GCmp _ _ _ _ _ -> "cmp"
   GTrue -> "true"; GFail -> "fail"; GCut -> "cut"; GOr _ _ -> "or"; GIf _ _ _ -> "if"; GNot _ -> "not"; GOnce _ -> "once"
-  GAssoc {} -> "assoc"; GCount {} -> "count"; GFindAll _ _ _ -> "findall"; GCheck _ _ -> "check"; GWrite _ _ -> "write"; GNl -> "nl"; GError _ -> "error"
+  GAssoc {} -> "assoc"; GCount {} -> "count"; GFindAll _ _ _ -> "findall"; GCheck _ _ -> "check"; GNote _ -> "note"; GNl -> "nl"; GError _ -> "error"
   GLeaf n _ -> "leaf " ++ n; GPhrase _ _ -> "phrase"; GPhraseFile _ _ -> "phrasefile"; GEmit _ -> "emit"; GEmitText _ -> "emittext"
   GUnsupported _ -> "unsupported"
 
@@ -1361,11 +1361,10 @@ step' m goal goals base barrier depth next = case goal of
     word <- buildArg m base False pattern
     ok <- typeCheck m check word
     if ok then continue else backtrack m
-  GWrite newline pattern -> do
+  GNote pattern -> do
     word <- buildArg m base False pattern
     term <- exportFor m word
-    emitOutput m (WriteEvent (showValue term))
-    when newline (emitOutput m NewlineEvent)
+    hPutStrLn stderr ("note: " ++ showValue term)
     continue
   GNl -> emitOutput m NewlineEvent >> continue
   GError err -> raiseError m err
@@ -1861,7 +1860,7 @@ commitsWithoutCall !rerunFree = go
       GIs {} -> goalsWithoutCall gs
       GCmp {} -> goalsWithoutCall gs
       GCheck {} -> goalsWithoutCall gs
-      GWrite {} -> goalsWithoutCall gs
+      GNote {} -> goalsWithoutCall gs
       GNl -> goalsWithoutCall gs
       _ -> False
     streamWithoutCall code !pc next = case unsafeAt code pc of

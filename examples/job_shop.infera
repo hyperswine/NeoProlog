@@ -57,10 +57,14 @@ report ->
   "Workshop schedule:", nl, operations Plan,
   "makespan: ", wr Finish, nl.
 
-> emit report?
 > job_shop 9 Plan Finish, valid_schedule Plan Finish?
 # Six cutter ticks cannot fit in a five-tick deadline.
 > not (job_shop 5 _ _)?
 # Additional business constraints belong before labeling, for example:
 # > schedule_model 9 Plan [A,B,C,D,E,F,Finish] Finish,
 #   A #>= 1, minimize Finish (label [A,B,C,D,E,F,Finish])?
+
+# `infera run examples/job_shop.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

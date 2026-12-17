@@ -96,7 +96,11 @@ report ->
   "SEND+MORE=MONEY:      ", wr Send, nl,
   "DONALD+GERALD=ROBERT: ", wr Donald, nl.
 
-> emit report?
 > send_more_money_clp Result?
 > send_more_money_search Result?
 > donald_gerald_robert Result?
+
+# `infera run examples/send_more_money.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

@@ -54,10 +54,14 @@ solution Name ->
   { puzzle Name Grid, sudoku Grid, valid_grid Grid },
   "Sudoku ", wr Name, ":", nl, board Grid.
 
-> emit (solution gentle)?
 > puzzle gentle Grid, sudoku Grid, valid_grid Grid?
 # Contradictory clues fail; failure is an ordinary result, not an exception.
 > not (puzzle impossible Grid, sudoku Grid)?
 # Count the whole solution set, not just a first answer. The regression runner
 # independently enumerates all 288 grids and checks set equality as well.
 > grid_count N?
+
+# `infera run examples/sudoku4.infera` prints the reports.
+main : io.
+main _ ->
+  say (solution gentle).

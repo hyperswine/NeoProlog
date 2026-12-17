@@ -98,7 +98,7 @@ bodyGoals :: Clause -> [Term]
 bodyGoals = concatMap subGoals . clauseBody
 
 impureBuiltins :: [String]
-impureBuiltins = ["write", "writeln", "print", "nl", "emit", "read_file", "phrase_from_file", "assert", "retract", "retractall"]
+impureBuiltins = ["assert", "retract", "retractall"]
 
 -- ─── RECURSION AND PURITY ────────────────────────────────────────────────────
 
@@ -727,12 +727,9 @@ builtinDet name arity | (name,arity) `elem` effectKeys = Just Det
 builtinDet name arity = case (name, arity) of
   ("true", 0) -> Just Det
   ("fail", 0) -> Just Semidet
-  ("nl", 0) -> Just Det
   ("!", 0) -> Just Det
   ("$cut", 1) -> Just Det
-  ("write", 1) -> Just Det
-  ("writeln", 1) -> Just Det
-  ("print", 1) -> Just Det
+  ("note", 1) -> Just Det
   ("unify", 2) -> Just Semidet
   ("equiv", 2) -> Just Semidet
   ("neq", 2) -> Just Semidet
@@ -803,10 +800,7 @@ builtinDet name arity = case (name, arity) of
   ("fmt", 4) -> Just Semidet
   ("padl", 4) -> Just Semidet
   ("padr", 4) -> Just Semidet
-  -- effects (require an unsafe declaration)
-  ("emit", 1) -> Just Semidet
-  ("read_file", 2) -> Just Semidet
-  ("phrase_from_file", 2) -> Just Nondet
+  -- dynamic facts (require an unsafe declaration)
   ("assert", 1) -> Just Det
   ("retract", 1) -> Just Nondet
   ("retractall", 1) -> Just Det

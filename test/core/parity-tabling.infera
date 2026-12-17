@@ -14,7 +14,8 @@ count_to N [N | T] <- N > 0, M is N - 1, count_to M T.
 loud : unsafe.
 loud : table.
 loud 0.
-loud N <- N > 0, writeln N, M is N - 1, loud M.
+seen : dynamic.
+loud N <- N > 0, assert (seen N), M is N - 1, loud M.
 bad : table.
 bad 0.
 bad N <- N > 0, M is N - foo, bad M.

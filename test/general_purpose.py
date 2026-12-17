@@ -145,7 +145,7 @@ def effects(t):
     p=t.execute(t.main(body));require(p.stdout=='["b"] [0, 255, 10, 128]',p)
     p=t.execute(t.main('now T, monotonic A, sleep 1, monotonic B, { B >= A, T > 0 }, getenv "INFERA_MISSING_ENV_TEST" Missing, say (fmt "~w" [Missing])'))
     require(p.stdout=='err enoent',p)
-    p=t.execute('> say "inline\\n"?\n',run=False);require('inline\n' in p.stdout,p)
+    p=t.execute('> say "inline\\n"?\n',run=False,code=2);require('queries are pure' in p.stderr,p)
     for name,stdin,stdout,stderr in [
         ('lisp','(plus 2 (times 3 4))\n','14\n',''),
         ('log_report','','sum: 6\n','visiting 1\nvisiting 2\nvisiting 3\n'),

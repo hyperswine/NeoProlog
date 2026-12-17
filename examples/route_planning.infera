@@ -54,8 +54,12 @@ report Closed ->
   "closed roads: ", wr Closed, nl,
   "route: ", wr Path, "  minutes: ", wr Cost, nl.
 
-> emit (report [])?
-> emit (report [closed station market])?
 > best_route depot clinic [] Path Cost, route_cost Path [] Cost?
 > findall Node (reachable depot Node) Nodes?
 > not (best_route depot island [] _ _)?
+
+# `infera run examples/route_planning.infera` prints the reports.
+main : io.
+main _ ->
+  say (report []),
+  say (report [closed station market]).

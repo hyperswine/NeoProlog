@@ -161,20 +161,21 @@ prop_generated_nested_scopes = withTests 300 . property $ do
 
 prop_first_success_issue_policy :: Property
 prop_first_success_issue_policy = unit $ do
-  let query goal = Query [goal] [] 0
+  let query goal = Query [goal] [("X", 0)] 1
       bad = Atom "unknown"
       succeeds = alt bad (Atom "true")
-      write text = Compound "write" [Atom text]
+      -- 3.0 has no output builtins; branches are told apart by a binding.
+      write text = unify (Var 0) (Atom text)
       cases =
         [ (Compound "not" [succeeds], []),
           (Compound "once" [succeeds], [Error (UnknownPredicate ("unknown", 0)), Answer [] [] []]),
           (alt (Compound "->" [succeeds, write "then"]) (write "else"),
-            [Error (UnknownPredicate ("unknown", 0)), Answer [] [] [Reference.WriteEvent "then"]]),
+            [Error (UnknownPredicate ("unknown", 0)), Answer [("X", VAtom "then")] [] []]),
           (alt (Compound "->" [bad, write "then"]) (write "else"),
             [Error (UnknownPredicate ("unknown", 0))]),
           (Compound "not" [alt bad (Atom "fail")], [Error (UnknownPredicate ("unknown", 0))]),
           (alt (Compound "->" [Atom "fail", write "then"]) (write "else"),
-            [Answer [] [] [Reference.WriteEvent "else"]])
+            [Answer [("X", VAtom "else")] [] []])
         ]
   forM_ cases $ \(goal, expected) -> do
     annotateShow goal
@@ -289,18 +290,17 @@ prop_full_scope_state_retention :: Property
 prop_full_scope_state_retention = unit $ do
   program <- load "fact : dynamic.\ndep X <- dep X.\ndep a."
   forM_
-    [ ("not (assert (fact child), X in 1..3, dep T, write child, fail)?", False, []),
-      ("findall X (assert (fact child), X in 1..3, dep T, write child) L?", False, [Reference.WriteEvent "child"]),
-      ("once (assert (fact child), X in 1..3, dep T, write child)?", True, [Reference.WriteEvent "child"]),
-      ("call (assert (fact child), X in 1..3, dep T, write child)?", True, [Reference.WriteEvent "child"]),
-      ("((assert (fact child), X in 1..3, dep T, write child) -> true ; fail)?", True, [Reference.WriteEvent "child"])
-    ] $ \(text, retained, output) -> do
+    [ ("not (assert (fact child), X in 1..3, dep T, fail)?", False),
+      ("findall X (assert (fact child), X in 1..3, dep T) L?", False),
+      ("once (assert (fact child), X in 1..3, dep T)?", True),
+      ("call (assert (fact child), X in 1..3, dep T)?", True),
+      ("((assert (fact child), X in 1..3, dep T) -> true ; fail)?", True)
+    ] $ \(text, retained) -> do
       (query, items) <- compareText program text
       let reference = foundStates (Reference.solveQuery program query)
       length (foundStates items) === 1
       forM_ (zip (foundStates items) reference) $ \(actual, expected) -> do
         compareState actual expected
-        reverse (Reference.ssOutput actual) === output
         Map.null (Reference.ssDynamic actual) === not retained
         Map.null (Reference.ssTables actual) === not retained
         IM.null (stDomains (Reference.ssStore actual)) === not retained
@@ -308,19 +308,12 @@ prop_full_scope_state_retention = unit $ do
 prop_findall_output_and_error_rollback :: Property
 prop_findall_output_and_error_rollback = unit $ do
   program <- load "pick 1.\npick 1.\npick 2."
-  (query, items) <- compareText program
-    "write before, findall X (pick X, write X, nl) L, write after?"
+  (query, items) <- compareText program "findall X (pick X) L?"
   expectAnswers query items ["L = [1, 1, 2]"]
-  case foundStates items of
-    [state] -> reverse (Reference.ssOutput state) ===
-      [Reference.WriteEvent "before", Reference.WriteEvent "1", Reference.NewlineEvent,
-       Reference.WriteEvent "1", Reference.NewlineEvent, Reference.WriteEvent "2",
-       Reference.NewlineEvent, Reference.WriteEvent "after"]
-    _ -> failure
   (errorQuery, errorItems) <- compareText emptyProgram
-    "write before, (findall X (write child, (X = 1 ; unknown ; X = 2)) L ; true)?"
+    "(findall X (X = 1 ; unknown ; X = 2) L ; true)?"
   observe errorQuery errorItems ===
-    [Error (UnknownPredicate ("unknown", 0)), Answer [] [] [Reference.WriteEvent "before"]]
+    [Error (UnknownPredicate ("unknown", 0)), Answer [] [] []]
 
 paritySubsearchGroup :: Group
 paritySubsearchGroup = Group "engine parity: subsearch"

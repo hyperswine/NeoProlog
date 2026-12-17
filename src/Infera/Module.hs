@@ -58,8 +58,6 @@ fileGoals :: [Term] -> [String]
 fileGoals = nub . concatMap go
   where
     go t = case t of
-      Compound "read_file" [StrLit p, _] -> [p]
-      Compound "phrase_from_file" [_, StrLit p] -> [p]
       Compound _ as -> concatMap go as
       _ -> []
 

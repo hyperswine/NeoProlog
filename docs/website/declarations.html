@@ -56,7 +56,7 @@ nat    : <span class="k">notable</span>.              # flags only: applies to e
 <tr><td id="kw-nondet" data-dash="Keyword:nondet"><code>nondet</code></td><td>Any number of solutions.</td></tr>
 <tr><td id="kw-table" data-dash="Keyword:table"><code>table</code> / <code>notable</code></td><td>Force tabling on or off for the predicate (see <a href="engine.html#tabling">tabling</a>).</td></tr>
 <tr><td id="kw-index" data-dash="Keyword:index"><code>index</code> / <code>noindex</code></td><td>Force argument indexing on or off.</td></tr>
-<tr><td id="kw-unsafe" data-dash="Keyword:unsafe"><code>unsafe</code></td><td>The predicate may perform effects (output, file reads, assert/retract, cut) and call other unsafe predicates. Without it those are load-time errors; inline queries are always allowed to.</td></tr>
+<tr><td id="kw-unsafe" data-dash="Keyword:unsafe"><code>unsafe</code></td><td>The predicate may use cut and assert/retract, and call other unsafe predicates. Without it those are load-time errors; inline queries are always allowed to.</td></tr>
 <tr><td id="kw-partial" data-dash="Keyword:partial"><code>partial</code></td><td>The predicate's recursion is not proved total: some calls may run forever. It silences <code>partial-recursion</code> and allows no effects.</td></tr>
 <tr><td id="kw-dynamic" data-dash="Keyword:dynamic"><code>dynamic</code></td><td>The predicate has no clauses; its facts are managed with <code>assert</code> and <code>retract</code> and are undone on backtracking.</td></tr>
 <tr><td id="sort-int" data-dash="Type:int"><code>int</code>, <code>float</code>, <code>num</code></td><td>Integers, floats, either.</td></tr>

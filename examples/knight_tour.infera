@@ -141,9 +141,13 @@ report ->
   "5x5 Knight's Tour from 0:", nl,
   wr Path, nl.
 
-> emit report?
 > knight_tour 0 Result, valid_path Result?
 > knight_tour 12 Result, valid_path Result?
 # A 5x5 board has an odd number of squares, so a tour starting at an odd square (1)
 # cannot visit 13 odd and 12 even squares.
 > not (tour_steps 9 0 [0] [7, 4, 13, 24, 17, 20, 11, 2, 99])?
+
+# `infera run examples/knight_tour.infera` prints the reports.
+main : io.
+main _ ->
+  say report.

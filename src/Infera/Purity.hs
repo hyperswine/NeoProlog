@@ -20,12 +20,11 @@ import Infera.Error (showPredKey)
 import Infera.Program
 import Infera.Syntax
 
--- | Builtins that perform effects or break the logical reading.
+-- | Builtins that change dynamic facts or break the logical reading. Output
+-- and file reads exist only as effects of io predicates (3.0).
 impureBuiltinKeys :: [PredKey]
 impureBuiltinKeys =
-  [ ("write", 1), ("writeln", 1), ("print", 1), ("nl", 0), ("emit", 1),
-    ("read_file", 2), ("phrase_from_file", 2),
-    ("assert", 1), ("retract", 1), ("retractall", 1),
+  [ ("assert", 1), ("retract", 1), ("retractall", 1),
     ("!", 0)
   ]
 

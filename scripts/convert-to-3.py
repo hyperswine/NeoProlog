@@ -19,7 +19,9 @@ left for a person. It does:
   (cut, dynamic facts or output), as `infera check --json` reports them.
 
 It reports, without changing, what needs a person: anything it could not
-resolve, and lines it is unsure of.
+resolve, lines it is unsure of, and IO that 3.0 moved into io predicates
+(output and file reads in pure code, effects in queries), each with the line
+and the replacement check names.
 """
 import argparse
 import json
@@ -242,6 +244,20 @@ def split_unsafe(path, infera, notes):
     return changed
 
 
+def report_io(path, infera, notes):
+    """IO moved to io predicates: list each place check reports, with its fix."""
+    report, _ = check(path, infera)
+    if report is None:
+        return
+    for d in report.get('diagnostics', []):
+        if Path(d['file']).resolve() != path.resolve():
+            continue
+        moved = d.get('code') == 'effect-in-query' or (
+            d.get('code') == 'removed-name' and not d['message'].startswith('false/0'))
+        if moved:
+            notes.append(f"{path}:{d['range']['start']['line'] + 1}: {d['message']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('paths', nargs='+', type=Path)
@@ -276,6 +292,8 @@ def main():
                 changed.append(f'{path} (false as a goal is now fail)')
             if path.exists() and split_unsafe(path, args.infera, notes):
                 changed.append(f'{path} (unsafe split into partial and unsafe)')
+            if path.exists():
+                report_io(path, args.infera, notes)
     for line in dict.fromkeys(changed):
         print('changed:', line)
     for note in notes:

@@ -14,12 +14,11 @@
 #               constraints prune the choices, a seeded shuffle picks among them)
 #
 # Everything that produces text is a DCG: a pure description of the output
-# that `emit` prints at the top level.  No predicate here is `unsafe`.
+# that `say` prints in main.  No predicate here is `unsafe`.
 #
-# Load: infera repl examples/jumpman.infera
-#   demo L, emit (verify L [1, 2, 4, 6])?     demo L, emit (play L [2, 4, 6])?
-#   demo L, emit (routes L)?                  demo L, emit (best L)?
-#   emit (show_level 7 42)?                   once (generate 8 7 L), emit (routes L)?
+# Run: infera run examples/jumpman.infera, or in infera repl examples/jumpman.infera
+#   :do { demo L }, say (verify L [1, 2, 4, 6])    :do { demo L }, say (routes L)
+#   :do say (show_level 7 42)                      demo L, text (best L) S?
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls route/4 outside its currently verified modes.
@@ -179,13 +178,16 @@ max_list [H | T] M <- max_list T MT, (H >= MT -> M = H ; M = MT).
 
 # ─── Demo ────────────────────────────────────────────────────────────────────
 
-> demo L, emit (verify L [1, 2, 4, 6])?
-> demo L, emit (verify L [1, 3, 5, 6])?
-> demo L, emit (routes L)?
-> demo L, emit (best L)?
-> demo L, emit (play L [1, 2, 4, 6])?
-> demo L, emit (play L [3, 5])?
-> emit (show_level 7 7)?
-> emit (show_level 7 42)?
-> emit (show_level 7 99)?
-> once (generate 9 2024 L), emit (routes L), emit (best L)?
+# `infera run examples/jumpman.infera` prints the reports.
+main : io.
+main _ ->
+  { demo L1 }, say (verify L1 [1, 2, 4, 6]),
+  { demo L2 }, say (verify L2 [1, 3, 5, 6]),
+  { demo L3 }, say (routes L3),
+  { demo L4 }, say (best L4),
+  { demo L5 }, say (play L5 [1, 2, 4, 6]),
+  { demo L6 }, say (play L6 [3, 5]),
+  say (show_level 7 7),
+  say (show_level 7 42),
+  say (show_level 7 99),
+  { once (generate 9 2024 L10) }, say (routes L10), say (best L10).

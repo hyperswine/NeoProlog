@@ -67,6 +67,7 @@ import Infera.Purity (describeViolation, programViolations)
 import Infera.Syntax
 import Infera.Unify
 import System.Environment (lookupEnv)
+import System.IO (hPutStrLn, stderr)
 import System.IO.Unsafe (unsafePerformIO)
 import Text.Read (readMaybe)
 
@@ -427,7 +428,6 @@ solveGoalRaw env fuel st g0 =
         unbound@(Var _) -> [BranchError (InstantiationError unbound)]
         Atom "true" -> [Found st]
         Atom "fail" -> []
-        Atom "nl" -> [Found (emit NewlineEvent st)]
         Atom "!" -> [Found st]
         Compound "$cut" [IntLit b] -> [Found st, CutMarker (fromIntegral b)]
         Compound "," [a, b] -> solveGoals env fuel st [a, b]
@@ -474,11 +474,6 @@ solveGoalRaw env fuel st g0 =
                 StrLit str -> mkList (map CharLit str) Nothing
                 _ -> l
            in solveGoal env fuel st (phraseGoal (walk s nt) input nil)
-        Compound "phrase_from_file" [nt, path] -> withFile env s path $ \contents ->
-          solveGoal env fuel st (phraseGoal (walk s nt) (mkList (map CharLit contents) Nothing) nil)
-        Compound "read_file" [path, str] -> withFile env s path $ \contents ->
-          checked st (storeUnify store str (StrLit contents))
-        Compound "emit" [nt] -> emitGoal env fuel st nt
         -- dynamic facts
         Compound "assert" [t] -> assertFact env st t
         Compound "retract" [t] -> retractFact st t
@@ -516,10 +511,8 @@ solveGoalRaw env fuel st g0 =
         -- once its cost cannot beat the best so far, as on the Core.
         Compound "minimize" [cost, g] | Compound "label" [l] <- walk s g -> labelMinimum st cost l
         Compound "minimize" [cost, g] -> minimizeGoal env fuel st cost g
-        -- output
-        Compound "write" [x] -> [Found (emit (WriteEvent (showValue (deepWalk s x))) st)]
-        Compound "print" [x] -> [Found (emit (WriteEvent (showValue (deepWalk s x))) st)]
-        Compound "writeln" [x] -> [Found (emit NewlineEvent (emit (WriteEvent (showValue (deepWalk s x))) st))]
+        -- debugging output, outside the answer: written when the goal runs
+        Compound "note" [x] -> unsafePerformIO (hPutStrLn stderr ("note: " ++ showValue (deepWalk s x))) `seq` [Found st]
         -- type checks
         Compound "var" [x] -> yesNo (isVar (walk s x))
         Compound "nonvar" [x] -> yesNo (not (isVar (walk s x)))

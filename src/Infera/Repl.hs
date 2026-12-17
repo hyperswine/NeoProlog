@@ -24,7 +24,7 @@ import qualified Data.IntMap.Strict as IM
 import Data.List (dropWhileEnd, isPrefixOf, nub)
 import Data.Text (unpack)
 import Infera.Engine
-import Infera.Runtime (runEffectQuery)
+import Infera.Runtime (runEffectQuery, queryEffects, pureQueryMessage)
 import Infera.Effects (effectKeys)
 import Infera.TermToolkit (toolkitSignatures)
 import Infera.Error
@@ -124,7 +124,7 @@ replComplete progRef input@(leftRev, _)
     left = reverse leftRev
     completeIdent word = do
       prog <- readIORef progRef
-      let names = nub (predNames prog ++ [":quit", ":q", ":load", ":reload", ":r", ":sig", ":preds", ":trace", ":help"])
+      let names = nub (predNames prog ++ [":quit", ":q", ":load", ":reload", ":r", ":sig", ":preds", ":trace", ":do", ":help"])
       return [simpleCompletion n | n <- names, word `isPrefixOf` n]
 
 -- | The prompt, after loading the given file and running its queries.
@@ -203,7 +203,7 @@ runRepl start = do
           loop progRef fileRef
       | ":help" == trimmed = do
           outputStrLn "Clauses end with '.', queries with '?'.  Declarations: name : det (sort: mode) ..."
-          outputStrLn ":trace <query?> runs one query with Call/Exit/Redo/Fail/Cut/error events and source positions.\n:load FILE, :reload, :sig [NAME], :preds, :quit"
+          outputStrLn ":trace <query?> runs one query with Call/Exit/Redo/Fail/Cut/error events and source positions.\n:do GOAL runs a goal with effects, such as say (wr X) or an io predicate.\n:load FILE, :reload, :sig [NAME], :preds, :quit"
           loop progRef fileRef
       | ":trace " `isPrefixOf` trimmed = do
           case parseQuery (dropWhile (== ' ') (drop 7 trimmed)) of
@@ -216,6 +216,17 @@ runRepl start = do
           loop progRef fileRef
       | trimmed == ":trace" = do
           outputStrLn "Usage: :trace query?"
+          loop progRef fileRef
+      | ":do " `isPrefixOf` trimmed = do
+          let goal = dropWhile (== ' ') (drop 4 trimmed)
+          case parseQuery (if not (null goal) && last goal == '?' then goal else goal ++ "?") of
+            Left err -> outputStrLn (renderDoc (docErr err))
+            Right q -> do
+              prog <- liftIO (readIORef progRef)
+              renderEffect prog q
+          loop progRef fileRef
+      | trimmed == ":do" = do
+          outputStrLn "Usage: :do goal (it may have effects, as in an io predicate)"
           loop progRef fileRef
       | not (null trimmed) && last trimmed == '?' = do
           case parseQuery trimmed of
@@ -268,7 +279,12 @@ runRepl start = do
 
     -- Running out of memory ends the query, not the session: the error is
     -- reported and the memory is free again for the next one.
-    renderEntry prog q = Catch.handle outOfMemory $ do
+    renderEntry prog q = Catch.handle outOfMemory $
+      renderQuerySummary $
+        if queryEffects prog q then QuerySummary [] [UserError pureQueryMessage] False else solveAll prog q
+
+    -- :do GOAL runs a goal that may have effects, as `infera run` would.
+    renderEffect prog q = Catch.handle outOfMemory $ do
       effectResult <- liftIO (runEffectQuery prog q)
       renderQuerySummary (maybe (solveAll prog q) id effectResult)
 
@@ -378,11 +394,8 @@ runQueries opts file goal = do
       | qoTrace opts = do
           items <- consumeTrace (hPutStrLn stderr) (fst (limited (traceQuery prepared query)))
           pure (summarizeSearch query items, reachedLimit items)
-      | otherwise = do
-          effects <- runEffectQuery prepared query
-          case effects of
-            Just summary -> pure (summary, False)
-            Nothing -> let (items, cut) = limited (solveQuery prepared query) in pure (summarizeSearch query items, cut)
+      | queryEffects prepared query = pure (QuerySummary [] [UserError pureQueryMessage] False, False)
+      | otherwise = let (items, cut) = limited (solveQuery prepared query) in pure (summarizeSearch query items, cut)
     limited items = case qoLimit opts of
       Nothing -> (items, False)
       Just n -> takeAnswers n items

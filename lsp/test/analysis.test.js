@@ -133,7 +133,7 @@ test('predicate flags style resolved arities, not data atoms or another overload
     'main <- p 1, p 1 2, p, both 1, wrapper p, call p 1, call (p 1) 2.',
     '# p 1, both 1', 'data "p both" p.',
     'nt : unsafe (any: <=>) (any: <=>).', 'nt -> [p].',
-    'parse <- phrase nt "", emit nt.'
+    'parse <- phrase nt "", text nt S.'
   ].join('\n')
   const a = analyzeDocument(text), mods = predicateModifierPositions(a)
   const line = n => a.tokens.filter(t => t.line === n && t.type === 'atom')
@@ -147,7 +147,6 @@ test('predicate flags style resolved arities, not data atoms or another overload
   assert.equal(flags(line(8).at(-1)), 0)
   assert.equal(flags(line(10)[0]), TM.unsafe)
   assert.deepEqual(line(11).filter(t => t.text === 'nt').map(flags), [TM.unsafe, TM.unsafe])
-  assert.equal(flags(line(11).find(t => t.text === 'emit')), TM.unsafe)
 })
 
 test('qualified and goal-taking calls preserve arity without treating templates as goals', () => {
@@ -166,10 +165,13 @@ test('effect styling agrees with compiler metadata and is arity aware, including
   const keys = [...purity.match(/impureBuiltinKeys =([\s\S]*?)\n  \]/)[1].matchAll(/\("([^"]+)", (\d+)\)/g)]
     .map(m => `${m[1]}/${m[2]}`)
   assert.deepEqual([...IMPURE_BUILTIN_KEYS].sort(), keys.sort())
-  const a = analyzeDocument('main <- write X, nl, !, write X Y.\nline -> nl, { nl }.')
+  // Output is not a builtin effect in 3.0 (io predicates only): write/1 and
+  // nl/0 are plain names now, while assert and cut stay unsafe.
+  const a = analyzeDocument('main <- write X, nl, !, assert (f X), write X Y.\nline -> nl, { nl }.')
   const mods = predicateModifierPositions(a)
-  assert.deepEqual(a.predicateRefs.get('write').map(r => mods.get(`${r.line}:${r.col}`) || 0), [TM.unsafe, 0])
-  assert.deepEqual(a.predicateRefs.get('nl').map(r => mods.get(`${r.line}:${r.col}`) || 0), [TM.unsafe, 0, TM.unsafe])
+  assert.deepEqual(a.predicateRefs.get('write').map(r => mods.get(`${r.line}:${r.col}`) || 0), [0, 0])
+  assert.deepEqual(a.predicateRefs.get('nl').map(r => mods.get(`${r.line}:${r.col}`) || 0), [0, 0, 0])
+  assert.deepEqual(a.predicateRefs.get('assert').map(r => mods.get(`${r.line}:${r.col}`) || 0), [TM.unsafe])
   const cut = a.tokens.find(t => t.type === 'bang')
   assert.equal(mods.get(`${cut.line}:${cut.col}`), TM.unsafe)
 })
@@ -177,7 +179,7 @@ test('effect styling agrees with compiler metadata and is arity aware, including
 test('goal-taking builtin overloads and DCG arities do not misclassify data atoms', () => {
   const a = analyzeDocument([
     'p : unsafe (any: <=>) (any: <=>).',
-    'main <- phrase p, emit p X, once (p X) Y, minimize X p Y.',
+    'main <- phrase p, text p, once (p X) Y, minimize X p Y.',
     'grammar -> once p, phrase p, call p, { call p X Y }.'
   ].join('\n'))
   assert.deepEqual(a.predicateRefs.get('p').map(r => r.arity), [2, 2])

@@ -24,7 +24,8 @@ oops X <- (X is foo -> true ; true).
 notoops X <- not (X is foo).
 loud : unsafe.
 items : unsafe.
-loud X <- writeln X, X > 1.
+seen : dynamic.
+loud X <- assert (seen X), X > 1.
 items L <- findall X (loud X, X = 2 ; X = 3) L.
 big N <- N is 2 ^ 70.
 chars C <- C = 'x', C < 'y'.
@@ -79,8 +80,8 @@ nested X <- findall (A - B) (choose [1, 2] A, findall C (choose [a, b] C) B), X 
 > findall X (X = 1 ; X = 2) [1, 2]?
 > forall (choose [1, 2] X) (X > 0)?
 > forall (choose [1, 2] X) (X > 1)?
-> writeln "hi", write 1, nl, write (1 + 2)?
-> (writeln a, fail ; writeln b)?
+> text (fmt "~s~n~w~n~w" ["hi", 1, 1 + 2]) S?
+> (text (wr a) S, fail ; text (wr b) S)?
 > call (X = 1)?
 > G = foo, call G?
 > call 1?

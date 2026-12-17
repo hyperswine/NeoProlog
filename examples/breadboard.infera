@@ -19,7 +19,7 @@
 #     The score is constrained before labeling, so branch-and-bound can reject
 #     expensive partial placements while searching a window.
 #
-# Run:  infera query examples/breadboard.infera   (or `> emit (report rc)?` in the REPL)
+# Run:  infera run examples/breadboard.infera   (or `:do say (report rc)` in the REPL)
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls feasible/5 outside its currently verified modes.
@@ -456,8 +456,7 @@ net_holes_flex N P Jumpers Hs <-
              ; (member (jmp JN _ _ JHA JHB _ _) Jumpers, JN == N,
                 (hole_coord_name JHA H ; hole_coord_name JHB H))) Hs.
 
-# The report is a DCG: a description of the text, printed by `emit` at the
-# top level.  No predicate below performs an effect, so none needs `unsafe`.
+# The report is a DCG: a description of the text, printed by `say` in main.  No predicate below performs an effect, so none needs `unsafe`.
 
 placement_lines [] -> [].
 placement_lines [pl N K V _ _ _ R Col Half _ _ _ _ | T] ->
@@ -599,7 +598,9 @@ report_flex Circuit ->
   "=== Breadboard (170-tie) ===", nl,
   board_flex P Jumpers, nl.
 
-> emit (report rc)?
-> emit (report div)?
-> emit (report tri)?
-
+# `infera run examples/breadboard.infera` prints the reports.
+main : io.
+main _ ->
+  say (report rc),
+  say (report div),
+  say (report tri).

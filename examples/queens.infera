@@ -167,7 +167,7 @@ reverse_onto [] R R.
 reverse_onto [X | Xs] Acc R <- reverse_onto Xs [X | Acc] R.
 
 # ── Drawing ──────────────────────────────────────────────────────────────────
-# A board is a grammar for its own text; `emit` prints it.
+# A board is a grammar for its own text; `say` prints it in main.
 
 board Qs -> { length Qs N }, board_rows Qs N.
 
@@ -189,9 +189,13 @@ count_rows N Max ->
 # ── Demo ─────────────────────────────────────────────────────────────────────
 
 > queens 6 Qs?
-> once (queens 8 Qs), emit (board Qs)?
 > queens_naive 6 Qs?
 > solutions 8 N, fundamentals 8 F?
-> emit (count_table 9)?
-> once (queens_clp 8 Qs), emit (board Qs)?
 > once (queens_clp 30 Qs)?
+
+# `infera run examples/queens.infera` prints the reports.
+main : io.
+main _ ->
+  { once (queens 8 Qs1) }, say (board Qs1),
+  say (count_table 9),
+  { once (queens_clp 8 Qs3) }, say (board Qs3).

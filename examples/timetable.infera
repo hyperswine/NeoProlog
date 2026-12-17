@@ -460,11 +460,15 @@ distinct [X | Xs] Ys <- ( member X Xs -> Ys = Rest ; Ys = [X | Rest] ), distinct
 # ── Demo ─────────────────────────────────────────────────────────────────────
 
 > enrolled maths N, findall R (suits R maths) Rooms?
-> emit school_report?
-> emit (week_report (student ana))?
-> emit (week_report (teacher chen))?
-> emit load_report?
 > checked?
 > moved Violations?
 > rooms_free tue "10:00" Free?
 > week_of (student eli) Week?
+
+# `infera run examples/timetable.infera` prints the reports.
+main : io.
+main _ ->
+  say school_report,
+  say (week_report (student ana)),
+  say (week_report (teacher chen)),
+  say load_report.

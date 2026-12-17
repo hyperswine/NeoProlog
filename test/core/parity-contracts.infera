@@ -32,7 +32,8 @@ two : det (float: <=) (float: =>).
 two X Y <- Y is X * 2.
 loud : unsafe.
 loud : det (int: <=) (int: =>).
-loud X Y <- writeln X, Y is X + 1.
+seen : dynamic.
+loud X Y <- assert (seen X), Y is X + 1.
 count : det (int: <=) (int: <=) (int: =>).
 count 0 Acc Acc.
 count N Acc R <- N > 0, A1 is Acc + N, N1 is N - 1, count N1 A1 R.

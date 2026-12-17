@@ -65,7 +65,7 @@ visitGoals visit base = mapM_ goal
       GCount inner target fallback -> goals inner >> pattern target >> goals fallback
       GAssoc _ ps fallback -> patterns ps >> goals fallback
       GCheck _ p -> pattern p
-      GWrite _ p -> pattern p
+      GNote p -> pattern p
       GNl -> pure ()
       GError _ -> pure ()
       GLeaf _ ps -> patterns ps
@@ -132,7 +132,7 @@ relocateGoals relocate base = mapM goal
       GCount inner target fallback -> GCount <$> goals inner <*> pattern target <*> goals fallback
       GAssoc insert ps fallback -> GAssoc insert <$> patterns ps <*> goals fallback
       GCheck check p -> GCheck check <$> pattern p
-      GWrite newline p -> GWrite newline <$> pattern p
+      GNote p -> GNote <$> pattern p
       GNl -> pure GNl
       GError err -> pure (GError err)
       GLeaf name ps -> GLeaf name <$> patterns ps

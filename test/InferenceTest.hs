@@ -470,15 +470,13 @@ prop_observable_results :: Property
 prop_observable_results = unit $ do
   -- The oracle must actually encounter every observable category it compares.
   program <- load $ unlines
-    [ "p : unsafe.",
-      "p X <- X in 0..2, X != 1, write \"event\".",
+    [ "p X <- X in 0..2, X != 1.",
       "p X <- missing X."
     ]
   result <- equivalent program "p X?"
   case summaryAnswers result of
     [answer] -> do
       assert (not (null (answerResiduals answer)))
-      answerOutput answer === [WriteEvent "event"]
     _ -> failure
   summaryErrors result === [UnknownPredicate ("missing", 1)]
   summaryExhausted result === False
@@ -512,5 +510,5 @@ inferenceGroup = Group "Inferred pruning preserves execution"
     ("generated helper dependencies vs unpruned execution", prop_generated_helper_dependencies),
     ("generated finite bodies cuts errors effects vs unpruned execution", prop_generated_finite_bodies),
     ("generated table and index policies vs unpruned execution", prop_generated_tabling_and_indexing),
-    ("residual output error exhaustion observation", prop_observable_results)
+    ("residual error exhaustion observation", prop_observable_results)
   ]

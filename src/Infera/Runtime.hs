@@ -3,7 +3,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 -- | Explicit, resource-scoped execution of effect grammars. The pure Search
 -- API never performs external effects and cannot resume a consumed world.
-module Infera.Runtime (runProgram, runEffectQuery) where
+module Infera.Runtime (runProgram, runEffectQuery, queryEffects, pureQueryMessage) where
 
 import qualified Control.Exception as E
 import Control.Monad (unless, when, foldM, void)
@@ -98,7 +98,13 @@ runProgram file args = do
           pure 2
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
 
--- Inline entry points accept the surface effect grammar syntax directly.
+-- | Whether a query calls an effect or an io predicate. Queries are pure in
+-- 3.0: effects run under @infera run@, or with @:do@ in the REPL.
+queryEffects :: Program -> Query -> Bool
+queryEffects p q = any (surfaceEffectIn p) (queryGoals q)
+
+
+-- The REPL's :do accepts the surface effect grammar syntax directly.
 -- Ordinary logic goals are lifted into pure braces before DCG translation.
 runEffectQuery :: Program -> Query -> IO (Maybe R.QuerySummary)
 runEffectQuery p q
@@ -110,6 +116,7 @@ runEffectQuery p q
             combine(x:xs)=Compound ","[x,combine xs]
             liftGoal t=case t of
               Compound name xs | name `elem` [",",";","->"] ->Compound name(map liftGoal xs)
+              Compound "{}" [_] -> t
               _ | surfaceEffect t -> t
                 | otherwise ->Compound "{}"[t]
             n=queryNVars q
@@ -126,12 +133,7 @@ runEffectQuery p q
           H.hPutStrLn H.stderr("Fault: "++showSolveError err++"\nGoal: "++show goal++"\n"++intercalate "\n" frames)
           exitWith(ExitFailure 2)
   where
-    surfaceEffect t=case t of
-      Compound name xs | (name,length xs+2) `elem` effectKeys -> True
-      Compound name xs | name `elem` [",",";","->"] ->any surfaceEffect xs
-      _->case functorOf t of
-        Just(name,n)->nameHasFlag p name FlagIo && maybe False(const True)(lookupPred(name,n+2)p)
-        _->False
+    surfaceEffect=surfaceEffectIn p
 
 newRunner :: Program -> IO Runner
 newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) False),(1,Resource (Stream H.stdout) False),(2,Resource (Stream H.stderr) False)])

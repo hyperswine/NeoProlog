@@ -2,7 +2,8 @@
 cost a 3. cost b 1. cost c 2. cost d 1.
 best X <- minimize C (cost X C).
 noisy : unsafe.
-noisy X C <- writeln X, cost X C.
+seen : dynamic.
+noisy X C <- assert (seen X), cost X C.
 loud_best : unsafe.
 loud_best X <- minimize C (noisy X C).
 > best X?

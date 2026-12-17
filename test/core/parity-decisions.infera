@@ -19,8 +19,9 @@ shape (box (tag a b)) right arity.
 shape X right open.
 shape (box (tag X)) S fallback.
 fresh : unsafe nondet (any) (any).
-fresh N X <- N < 0, write X.
-fresh N X <- N >= 0, write X.
+seen : dynamic.
+fresh N X <- N < 0, assert (seen N).
+fresh N X <- N >= 0, assert (seen N).
 late_error : nondet (any) (any).
 late_error N X <- N < 0, X is bad.
 late_error N ok <- N >= 0.

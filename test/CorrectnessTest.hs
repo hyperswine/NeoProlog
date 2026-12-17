@@ -361,11 +361,10 @@ prop_minimize_ties_and_output = generated $ do
   costs <- forAll (Gen.list (Range.linear 1 20) (Gen.integral (Range.linear (-4) 4) :: Gen Integer))
   let source = unlines ["choice " ++ show i ++ " " ++ show cost ++ "." | (i, cost) <- zip [0 :: Int ..] costs]
       expected = snd (minimum [(cost, i) | (i, cost) <- zip [0 :: Integer ..] costs])
-  answers <- solve source "minimize C (choice I C, write I)?"
+  answers <- solve source "minimize C (choice I C)?"
   case answers of
     [answer] -> do
       integerBindings ["I", "C"] answer >>= (=== [expected, minimum costs])
-      concatMap renderOutputEvent (answerOutput answer) === show expected
     _ -> failure
 
 -- ---------------------------------------------------------------------------
@@ -474,7 +473,7 @@ prop_diagnostic_renaming = generated $ do
 prop_diagnostic_shadowed_builtin :: Property
 prop_diagnostic_shadowed_builtin = generated $ do
   (name, arity) <- forAll (Gen.element
-    [("is", 2), ("findall", 3), ("unify", 2), ("write", 1), ("nl", 0), ("label", 1),
+    [("is", 2), ("findall", 3), ("unify", 2), ("note", 1), ("phrase", 2), ("label", 1),
      ("str_concat", 3), ("seq", 3), ("assert", 1), ("forall", 2)])
   shadow <- forAll Gen.bool
   extra <- forAll (Gen.int (Range.constant 0 2))
@@ -526,7 +525,7 @@ correctnessGroup = Group "Generated correctness models"
     ("CLP vs finite integer model", prop_clp_model),
     ("constraint and labeling order independence", prop_clp_order_independent),
     ("both optimizers vs finite integer model", prop_minimum_model),
-    ("minimum ties and isolated output", prop_minimize_ties_and_output),
+    ("minimum ties", prop_minimize_ties_and_output),
     ("tabled reachability vs graph closure", prop_tabling_graph_model),
     ("indexing vs ordered fact model", prop_indexing_model),
     ("diagnostic UTF-16 locations", prop_diagnostic_locations),

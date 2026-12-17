@@ -34,7 +34,7 @@ cut_first X <- X in 1..3, label [X], !, pause.
 # Contradictions and arithmetic errors retain their ordering. A later
 # alternative must restore both the substitution and the scheduler state.
 > X in 0..2, Y #= 1 / (X * (X - 1)), pause, (X = 0 ; X = 2), pause?
-> X in 0..2, Y #= 1 / (X * (X - 1)), labeling [min X] [X, Y]?
+> X in 0..2, Y #= 1 / (X * (X - 1)), minimize X (label [X, Y])?
 > [X, bad] in 2..1?
 > X in 0..2, Y #= abs (X - X), pause, X = bad?
 > X in 0..2, reify (X #> 0) B, pause, (B = 3 ; B = 1, label [X]), pause?
@@ -49,12 +49,12 @@ cut_first X <- X in 1..3, label [X], !, pause.
 > (cut_first X, X = 2 ; X = recovered), pause?
 
 # A reconstructed minimum store is still subject to an enclosing rollback.
-> (X in 1..3, C #= 4 - X, labeling [min C] [X], pause, fail ; X in 4..5, label [X]), pause?
-> X in 1..3, (C #= 4 - X, labeling [min C] [X], pause, X = 1 ; label [X]), pause?
+> (X in 1..3, C #= 4 - X, minimize C (label [X]), pause, fail ; X in 4..5, label [X]), pause?
+> X in 1..3, (C #= 4 - X, minimize C (label [X]), pause, X = 1 ; label [X]), pause?
 > minimize C (X in 1..3, C #= 4 - X, label [X], pause), pause, (X = 1 ; X = 3)?
 > minimize C (C = 1, packet Out), pause, (Out = (box 4) ; Out = (box 2)), pause?
 > minimize C (X in 1..3, C #= X, minimize D (Y in 0..2, D #= 2 - Y, label [Y], pause), label [X], pause), pause?
-> minimize C (X in 1..3, C #= 4 - X, labeling [min X] [X], pause), pause?
+> minimize C (X in 1..3, C #= 4 - X, minimize X (label [X]), pause), pause?
 
 # Reference string leaves import immutable stores between mutable searches.
 # Multiple splits also force retries across the import boundary.
