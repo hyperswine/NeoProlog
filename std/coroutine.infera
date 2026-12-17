@@ -1,8 +1,8 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls std_coroutine_run/1 outside its currently verified modes.
-coroutine:attr_unify_hook : unsafe.
+coroutine.attr_unify_hook : unsafe.
 # Proof gap: calls std_coroutine_goals/2 outside its currently verified modes.
-coroutine:attribute_goals : unsafe.
+coroutine.attribute_goals : unsafe.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
 dif : unsafe.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
@@ -28,9 +28,9 @@ std_coroutine_resume : notable.
 std_coroutine_ready : notable.
 frozen : notable.
 std_coroutine_goals : notable.
-coroutine:attr_unify_hook : notable.
+coroutine.attr_unify_hook : notable.
 std_coroutine_run : notable.
-coroutine:attribute_goals : notable.
+coroutine.attribute_goals : notable.
 <- import "std/list".
 # The private unbound token gives each suspension an identity. Re-watching
 # the same suspension does not register it twice on an aliased variable.
@@ -55,10 +55,10 @@ std_coroutine_ready (A ; B) <- (std_coroutine_ready A -> true ; std_coroutine_re
 frozen V Goals <- (var V, get_attr V coroutine Tasks -> std_coroutine_goals Tasks Goals ; Goals = []).
 std_coroutine_goals [] [].
 std_coroutine_goals [task _ C G | Ts] [when C G | Gs] <- std_coroutine_goals Ts Gs.
-coroutine:attr_unify_hook Tasks _ <- std_coroutine_run Tasks.
+coroutine.attr_unify_hook Tasks _ <- std_coroutine_run Tasks.
 std_coroutine_run [].
 std_coroutine_run [Task | Tasks] <- std_coroutine_resume Task, std_coroutine_run Tasks.
-coroutine:attribute_goals V -> { get_attr V coroutine Tasks, std_coroutine_goals Tasks Goals }, seq Goals.
+coroutine.attribute_goals V -> { get_attr V coroutine Tasks, std_coroutine_goals Tasks Goals }, seq Goals.
 
 std_coroutine_call : notable.
 std_coroutine_call true.

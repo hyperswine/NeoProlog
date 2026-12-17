@@ -2,45 +2,24 @@
 
 const fs = require('fs')
 const path = require('path')
-const os = require('os')
 
-// Keep these names and the two-field format in agreement with Infera.Module.
-// Local configurations set the checker cwd. The compiler's home fallback
-// retains the source directory as cwd, including for relative module entries.
-const CONF_NAMES = ['neoprolog.conf', 'infera.conf']
+// Keep in agreement with Infera.Module.resolveFile and Infera.Standard: an
+// import names a standard module ("std/dcg") or a file relative to the
+// importing file, without its extension ("./lib/shapes"). The namespace is the
+// last part of the path, or the name after `as`.
 
-function pickConfInDir(dir) {
-  for (const name of CONF_NAMES) {
-    const candidate = path.join(dir, name)
-    try { if (fs.statSync(candidate).isFile()) return candidate } catch {}
+/** The file an import refers to, or null for a standard module. */
+function resolveImport(fromFile, ref) {
+  if (!(ref.startsWith('./') || ref.startsWith('../'))) return null
+  const base = path.resolve(path.dirname(fromFile), ref)
+  for (const ext of ['.infera', '.nprolog']) {
+    try { if (fs.statSync(base + ext).isFile()) return base + ext } catch {}
   }
-  return null
+  return base + '.infera'
 }
 
-function findModuleContext(startDir, homeDir = os.homedir()) {
-  const sourceDir = path.resolve(startDir)
-  let dir = sourceDir
-  for (;;) {
-    const conf = pickConfInDir(dir)
-    if (conf) return { confPath: conf, cwd: dir }
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  return { confPath: pickConfInDir(path.join(homeDir, 'nprolog')), cwd: sourceDir }
+function namespaceOf(ref, as) {
+  return as || ref.split('/').pop()
 }
 
-function parseConf(confPath, cwd = path.dirname(confPath)) {
-  const map = new Map()
-  let raw
-  try { raw = fs.readFileSync(confPath, 'utf8') } catch { return map }
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith('#')) continue
-    const fields = line.trim().split(/\s+/)
-    if (fields.length !== 2) continue
-    map.set(fields[0], path.resolve(cwd, fields[1]))
-  }
-  return map
-}
-
-module.exports = { CONF_NAMES, findModuleContext, parseConf }
+module.exports = { resolveImport, namespaceOf }

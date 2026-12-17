@@ -2,7 +2,7 @@
 //
 // Features: semantic tokens, hover, go-to-definition, references, document
 // symbols, completion, compiler-owned live diagnostics, and module-aware
-// navigation through neoprolog.conf. JavaScript extracts symbols but never
+// navigation through imported files. JavaScript extracts symbols but never
 // validates the language.
 'use strict'
 
@@ -31,7 +31,7 @@ const { pathToFileURL, fileURLToPath } = require('url')
 const analysis = require('./analysis')
 const { compilerReport, visibleDiagnostics, canonicalFile } = require('./checker')
 const { checkerInputs, executableIdentity } = require('./inputs')
-const { CONF_NAMES, findModuleContext, parseConf } = require('./modules')
+const { resolveImport } = require('./modules')
 const { tokenize, analyzeDocument, BUILTIN_DOCS, DECL_DOCS, BUILTIN_PREDICATES, KEYWORD_ATOMS, DET_WORDS, FLAG_WORDS, SORT_WORDS, TOKEN_TYPES, TOKEN_MODIFIERS, TT, TM } = analysis
 
 const connection = createConnection(ProposedFeatures.all)
@@ -44,19 +44,6 @@ const workspaceFolderPaths = []
 
 const DEFAULT_SETTINGS = { executable: 'infera', checkOnSave: true, checkOnChange: true, performanceHints: true }
 let globalSettings = { ...DEFAULT_SETTINGS }
-
-// ─── neoprolog.conf ────────────────────────────────────────────────────────────
-
-const confCache = new Map()
-
-function getModuleConf(filePath) {
-  const { confPath, cwd } = findModuleContext(path.dirname(filePath))
-  if (!confPath) return new Map()
-  if (!confCache.has(confPath)) confCache.set(confPath, new Map())
-  const contexts = confCache.get(confPath)
-  if (!contexts.has(cwd)) contexts.set(cwd, parseConf(confPath, cwd))
-  return contexts.get(cwd)
-}
 
 // ─── External files ────────────────────────────────────────────────────────────
 
@@ -75,10 +62,10 @@ function getExternalAnalysis(absPath) {
 
 function resolveModuleFile(alias, imports, currentFilePath) {
   if (!currentFilePath) return null
-  const conf = getModuleConf(currentFilePath)
   for (const imp of imports) {
     if (imp.alias !== alias) continue
-    if (conf.has(imp.modId)) return conf.get(imp.modId)
+    const file = resolveImport(currentFilePath, imp.modId)
+    if (file) return file
   }
   return null
 }
@@ -278,12 +265,12 @@ function getWordAt(lines, position) {
   if (start === end) return null
   const word = s.slice(start, end)
 
-  if (end < s.length && s[end] === ':' && s[end + 1] !== ':' && /[a-z]/.test(s[end + 1] || '')) {
+  if (end < s.length && s[end] === '.' && /[a-z]/.test(s[end + 1] || '')) {
     let pe = end + 1
     while (pe < s.length && /[a-zA-Z0-9_]/.test(s[pe])) pe++
     return { kind: 'module', mod: word, pred: s.slice(end + 1, pe), start, end }
   }
-  if (start > 0 && s[start - 1] === ':' && (start < 2 || s[start - 2] !== ':') && /[a-z]/.test(word[0])) {
+  if (start > 0 && s[start - 1] === '.' && /[a-z]/.test(word[0])) {
     let ms = start - 1
     while (ms > 0 && /[a-zA-Z0-9_]/.test(s[ms - 1])) ms--
     const mod = s.slice(ms, start - 1)
@@ -393,7 +380,7 @@ connection.onInitialize(params => {
       definitionProvider: true,
       referencesProvider: true,
       documentSymbolProvider: true,
-      completionProvider: { triggerCharacters: [':', '('] },
+      completionProvider: { triggerCharacters: ['.', '('] },
       semanticTokensProvider: {
         legend: { tokenTypes: TOKEN_TYPES, tokenModifiers: TOKEN_MODIFIERS },
         full: true
@@ -476,15 +463,12 @@ documents.onDidClose(e => {
 })
 
 connection.onDidChangeWatchedFiles(event => {
-  let configuration = false
   for (const change of event.changes) {
     const p = uriToPath(change.uri)
-    if (p && CONF_NAMES.includes(path.basename(p))) { confCache.delete(p); configuration = true }
     if (p) externalCache.delete(p)
     if (p) queueDependents(p, null, 'open')
   }
   refreshSemanticTokens()
-  if (configuration) for (const doc of documents.all()) queueCheck(doc.uri, 'open')
 })
 
 // ─── Hover ─────────────────────────────────────────────────────────────────────
@@ -524,12 +508,12 @@ connection.onHover(({ textDocument, position }) => {
       if (extPath) {
         const ext = getExternalAnalysis(extPath)
         if (ext && ext.predicateDefs.has(pred)) {
-          parts.push(describeDefs(`${mod}:${pred}`, ext.predicateDefs.get(pred), ext.decls.get(pred), path.basename(extPath)))
+          parts.push(describeDefs(`${mod}.${pred}`, ext.predicateDefs.get(pred), ext.decls.get(pred), path.basename(extPath)))
         } else {
           parts.push(`**Predicate:** \`${mod}:${pred}\` — not found in \`${path.basename(extPath)}\``)
         }
       } else {
-        parts.push(`**Predicate:** \`${mod}:${pred}\` — module \`${mod}\` not resolved (check neoprolog.conf)`)
+        parts.push(`**Predicate:** \`${mod}.${pred}\` — module \`${mod}\` is a standard module or was not found`)
       }
     }
     return parts.length ? { contents: { kind: MarkupKind.Markdown, value: parts.join('\n\n---\n\n') } } : null
@@ -685,8 +669,8 @@ connection.onCompletion(({ textDocument, position }) => {
   const lines = document.getText().split(/\r?\n/)
   const before = (lines[position.line] || '').slice(0, position.character)
 
-  // mod: → predicates of that module
-  const qual = before.match(/([a-z][a-zA-Z0-9_]*):$/)
+  // mod. → predicates of that module
+  const qual = before.match(/([a-z][a-zA-Z0-9_]*)\.$/)
   if (qual) {
     const extPath = resolveModuleFile(qual[1], a.imports, filePath)
     const ext = extPath && getExternalAnalysis(extPath)
@@ -696,7 +680,7 @@ connection.onCompletion(({ textDocument, position }) => {
       return {
         label: name,
         kind: CompletionItemKind.Function,
-        detail: `${qual[1]}:${name} (${defs.length} clause${defs.length !== 1 ? 's' : ''} in ${path.basename(extPath)})`
+        detail: `${qual[1]}.${name} (${defs.length} clause${defs.length !== 1 ? 's' : ''} in ${path.basename(extPath)})`
       }
     })
   }
@@ -732,7 +716,7 @@ connection.onCompletion(({ textDocument, position }) => {
   for (const imp of a.imports) {
     if (seen.has(imp.alias)) continue
     seen.add(imp.alias)
-    items.push({ label: imp.alias, kind: CompletionItemKind.Module, detail: `module (${imp.modId})`, insertText: imp.alias + ':' })
+    items.push({ label: imp.alias, kind: CompletionItemKind.Module, detail: `module (${imp.modId})`, insertText: imp.alias + '.' })
   }
   for (const [name, doc] of Object.entries(BUILTIN_DOCS)) {
     if (seen.has(name) || !/^[a-z]/.test(name)) continue

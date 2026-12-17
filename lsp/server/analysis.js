@@ -6,6 +6,8 @@
 
 // ─── Documentation tables ──────────────────────────────────────────────────────
 
+const { namespaceOf } = require('./modules')
+
 const BUILTIN_DOCS = {
   true: 'Always succeeds.',
   fail: 'Always fails.',
@@ -45,7 +47,7 @@ const BUILTIN_DOCS = {
   str_num: '`str_num S N` — converts between a string and a number.',
   str_upper: '`str_upper S U` — upper-cases S.',
   str_lower: '`str_lower S L` — lower-cases S.',
-  import: '`<- import "mod#hash".` — imports a registered module; its predicates are called as `mod:name`.',
+  import: '`<- import "std/dcg".` or `<- import "./lib/shapes".` — makes a namespace; its predicates are called as `dcg.number` or `shapes.area`. `as NAME` picks the name.',
   table: '`<- table.` — tabling on by default (the default).',
   io: 'Flag: a deterministic effect grammar with a linear world, run with infera run.',
   noprelude: 'Disable implicit standard-library imports in this file.',
@@ -242,7 +244,12 @@ function tokenize(text) {
     advance()
     switch (c) {
       case ':': push('colon', si, sl, sc); break
-      case '.': push(/[a-zA-Z_]/.test(text[i] || '') ? 'opdot' : 'dot', si, sl, sc); break
+      case '.':
+        // dcg.number: a full stop between two names, with no spaces, qualifies
+        // the second by the first. It is treated like the 2.x colon.
+        if (tokens.length && tokens[tokens.length - 1].type === 'atom' && !sawSpace && /[a-z]/.test(text[i] || '')) push('colon', si, sl, sc)
+        else push(/[a-zA-Z_]/.test(text[i] || '') ? 'opdot' : 'dot', si, sl, sc)
+        break
       case ',': push('comma', si, sl, sc); break
       case ';': push('semi', si, sl, sc); break
       case '!': push('bang', si, sl, sc); break
@@ -430,7 +437,7 @@ function collectGoal(seg, ctx, dcg) {
     return
   }
 
-  // Qualified call mod:pred
+  // Qualified call mod.pred
   const second = seg[1], third = seg[2]
   if (second && second.type === 'colon' && second.adjPrev && third && third.type === 'atom' && third.adjPrev) {
     const arity = countArgs(seg.slice(3))
@@ -569,7 +576,8 @@ function analyzeDocument(text) {
       const head = goals[0]
       if (head && head.type === 'atom' && head.text === 'import' && goals[1] && goals[1].type === 'string') {
         const raw = goals[1].text.slice(1, -1)
-        ctx.imports.push({ modId: raw, alias: raw.split('#')[0], ...loc(goals[1]) })
+        const as = goals[2]?.type === 'atom' && goals[2].text === 'as' && goals[3]?.type === 'atom' ? goals[3].text : null
+        ctx.imports.push({ modId: raw, alias: namespaceOf(raw, as), ...loc(goals[1]) })
         ctx.importKeyPositions.add(`${head.line}:${head.col}`)
       } else if (head && head.type === 'atom' && DIRECTIVES.has(head.text) && goals.length === 1) {
         ctx.directivePositions.add(`${head.line}:${head.col}`)
@@ -577,7 +585,7 @@ function analyzeDocument(text) {
       continue
     }
 
-    // Declaration: `name : ...` (colon not glued to the name as in mod:pred)
+    // Declaration: `name : ...` (colon not glued to the name; a glued full stop, as in mod.pred, qualifies)
     if (first.type === 'atom' && body[1] && body[1].type === 'colon' && !(body[1].adjPrev && body[2] && body[2].adjPrev && body[2].type === 'atom')) {
       const decl = parseDeclaration(body, ctx)
       addToMap(ctx.decls, decl.name, decl)

@@ -19,7 +19,7 @@ copy X Y <- Y is X.
 pos X <- X > 0.
 nonneg X <- X >= 0.
 below X <- 10 > X.
-gt X Y <- X > Y.
+greater X Y <- X > Y.
 le X Y <- X <= Y.
 checked X <- 3 is X + 1.
 fib 0 0.
@@ -35,7 +35,7 @@ fib N F <- N > 1, N1 is N - 1, N2 is N - 2, fib N1 F1, fib N2 F2, F is F1 + F2.
 > add 576460752303423488 576460752303423488 Z?
 > X is 0 - 1152921504606846975 - 1, sub X 1 Z?
 > X is 1152921504606846975 + 1, inc X Y?
-> X is 1152921504606846975 + 1, add X X Z, gt X 0, gt Z X?
+> X is 1152921504606846975 + 1, add X X Z, greater X 0, greater Z X?
 > mulk 1073741823 Y?
 > mulk 1073741824 Y?
 > mulk (-1073741823) Y?
@@ -69,14 +69,14 @@ fib N F <- N > 1, N1 is N - 1, N2 is N - 2, fib N1 F1, fib N2 F2, F is F1 + F2.
 > pos (-0.5)?
 > pos a?
 > pos X?
-> gt 2 1.5, le 1.5 2, le 2 2?
-> gt a b, le a a?
-> gt "b" "a"?
-> gt a 1?
-> X is 1152921504606846975 + 1, gt X 1152921504606846975, le 1152921504606846975 X?
-> X is 0 - 1152921504606846975 - 2, gt 0 X?
-> gt X 1?
-> gt 1 X?
+> greater 2 1.5, le 1.5 2, le 2 2?
+> greater a b, le a a?
+> greater "b" "a"?
+> greater a 1?
+> X is 1152921504606846975 + 1, greater X 1152921504606846975, le 1152921504606846975 X?
+> X is 0 - 1152921504606846975 - 2, greater 0 X?
+> greater X 1?
+> greater 1 X?
 > inc X Y?
 > inc a Y?
 > add 1 a Z?

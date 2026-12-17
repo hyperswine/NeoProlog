@@ -287,8 +287,7 @@ prop_unsaved_import_locations = unit $ do
           unsaved = "# 😀\r\n\tloop X <- X = \"😀\", loop X, true."
       writeFile root "entry."
       writeFile dependency saved
-      writeFile "infera.conf" ("library#test " ++ dependency ++ "\n")
-      ds <- checkSource root "<- import \"library#test\".\nentry <- library:loop 1." [(dependency, unsaved)]
+      ds <- checkSource root "<- import \"./library\".\nentry <- library.loop 1." [(dependency, unsaved)]
       disk <- readFile dependency
       length disk `seq` pure (filter (isPrefixOf "perf-" . diagnosticCode) ds, dependency, disk)
   map diagnosticCode ds === [nonTailCode]

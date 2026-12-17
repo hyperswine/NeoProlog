@@ -4,6 +4,9 @@
 # can be stated before the value it tests exists. Programs that use them run
 # on the reference engine.
 <- import "std/coroutine".
+dif <- alias coroutine.dif.
+freeze <- alias coroutine.freeze.
+when <- alias coroutine.when.
 
 # freeze V Goal runs Goal as soon as V is bound.
 > freeze X (Y is X * 2), X = 21?

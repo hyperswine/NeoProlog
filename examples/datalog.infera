@@ -5,6 +5,10 @@ closure : unsafe.
 saturate : unsafe.
 
 <- import "std/assoc".
+assoc_to_keys <- alias assoc.assoc_to_keys.
+get_assoc <- alias assoc.get_assoc.
+list_to_assoc <- alias assoc.list_to_assoc.
+put_assoc <- alias assoc.put_assoc.
 
 # Semi-naive transitive closure: extend only the newest delta each round.
 closure Edges Paths <- list_to_assoc [] Empty, add_edges Edges Empty Table Delta, saturate Edges Delta Table Final, assoc_to_keys Final Paths.

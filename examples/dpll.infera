@@ -2,18 +2,19 @@
 # May invoke an attribute hook whose termination is not statically known.
 boolean : unsafe.
 # Proof gap: calls boolean/1 outside its currently verified modes.
-boolean:attr_unify_hook : unsafe.
+boolean.attr_unify_hook : unsafe.
 # Proof gap: calls boolean/1 outside its currently verified modes.
 sat : unsafe.
 # Proof gap: calls when/2 outside its currently verified modes.
 watch_clause : unsafe.
 
 <- import "std/coroutine".
+when <- alias coroutine.when.
 # Boolean attributes enforce the domain; two watched non-ground literals wake
 # a clause when either becomes ground. No global mutable watch lists.
 boolean X <- (var X -> put_attr X boolean domain ; (X = 0 ; X = 1)).
-boolean:attr_unify_hook _ Other <- boolean Other.
-boolean:attribute_goals V -> [boolean V].
+boolean.attr_unify_hook _ Other <- boolean Other.
+boolean.attribute_goals V -> [boolean V].
 sat Clauses Vars <- maplist boolean Vars, maplist watch_clause Clauses, assign Vars.
 assign [].
 assign [X | Xs] <- (var X -> (X = 0 ; X = 1) ; true), assign Xs.

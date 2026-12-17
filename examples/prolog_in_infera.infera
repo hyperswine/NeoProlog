@@ -39,6 +39,9 @@ term_text : unsafe.
 try_rules : unsafe.
 
 <- import "std/dcg".
+blanks <- alias dcg.blanks.
+eos <- alias dcg.eos.
+integer <- alias dcg.integer.
 # A small Prolog: a parser for Prolog clause syntax and an interpreter with
 # unification, backtracking and cut. Terms are atoms, variables (an upper
 # case or _ first letter), integers and compounds name(Arg, ...). Bodies are

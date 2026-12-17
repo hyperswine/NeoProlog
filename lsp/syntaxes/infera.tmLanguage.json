@@ -8,6 +8,7 @@
     { "include": "#char" },
     { "include": "#number" },
     { "include": "#directive" },
+    { "include": "#alias" },
     { "include": "#declaration" },
     { "include": "#query" },
     { "include": "#head" },
@@ -42,6 +43,14 @@
       "captures": {
         "1": { "name": "keyword.control.infera" },
         "2": { "name": "keyword.control.directive.infera" }
+      }
+    },
+    "alias": {
+      "match": "^\\s*([a-z][A-Za-z0-9_]*)\\s*(<-)\\s*(alias)\\b",
+      "captures": {
+        "1": { "name": "entity.name.function.declaration.infera" },
+        "2": { "name": "keyword.control.infera" },
+        "3": { "name": "keyword.control.directive.infera" }
       }
     },
     "declaration": {
@@ -84,7 +93,7 @@
       "name": "support.function.builtin.infera"
     },
     "qualified": {
-      "match": "\\b([a-z][A-Za-z0-9_]*)(:)([a-z][A-Za-z0-9_]*)\\b",
+      "match": "\\b([a-z][A-Za-z0-9_]*)(\\.)([a-z][A-Za-z0-9_]*)\\b",
       "captures": {
         "1": { "name": "entity.name.namespace.infera" },
         "2": { "name": "keyword.operator.infera" },

@@ -1,17 +1,14 @@
--- | The module system: registration in @neoprolog.conf@, @<- import "mod#hash".@
--- directives, and qualification of imported predicates as @mod:name@.
+-- | Loading files: imports by path, editor buffer overrides, and the checks
+-- that run before a program is built. Name resolution is in
+-- "Infera.Standard" ('linkProgram').
 module Infera.Module
-  ( ModuleConf,
-    findConf,
-    loadConf,
-    registerModule,
-    parseModRef,
-    processTopLevels,
-    loadSource,
+  ( loadSource,
     loadFile,
     loadRunnable,
     loadLocatedFile,
     loadLocatedWithSources,
+    linkText,
+    builtinClash,
     buildChecked,
     preloadFiles,
     fileGoals,
@@ -21,31 +18,21 @@ module Infera.Module
 where
 
 import qualified Control.Exception as CE
-import Control.Monad (foldM)
-import qualified Crypto.Hash.SHA1 as SHA1
-import qualified Data.ByteString as BS
-import qualified Data.ByteString.Char8 as BSC
+import Control.Monad (forM_)
+import Data.Functor.Identity (runIdentity)
 import Data.List (nub)
 import qualified Data.IntMap.Strict as IM
-import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Infera.Effects (effectViolations)
-import Infera.Standard (expandStandard, standardModule, standardItems)
-import Infera.Infer (inferProgram)
+import Data.Maybe (isJust)
+import Infera.Effects (effectKeys, effectViolations)
+import Infera.Standard (linkProgram, noFileImports)
+import Infera.Infer (builtinDet, inferProgram)
 import Infera.Trace (sourceMap)
 import Infera.Purity (describeViolation, programViolations)
 import Infera.Program
 import Infera.Syntax
-import Numeric (showHex)
-import System.Directory (canonicalizePath, doesFileExist, getHomeDirectory)
-import System.FilePath (takeBaseName, takeExtension, (</>))
-
-sha1Hex :: String -> String
-sha1Hex s = concatMap byte2hex (BS.unpack (SHA1.hash (BSC.pack s)))
-  where
-    byte2hex b =
-      let h = showHex b ""
-       in if length h == 1 then '0' : h else h
+import System.Directory (canonicalizePath, doesFileExist, getCurrentDirectory)
+import System.FilePath (takeDirectory, takeExtension, (<.>), (</>))
 
 -- | Whether a source file still has the 2.x extension. 3.x reads both, so
 -- this only decides whether to warn; 4.0 stops reading it.
@@ -54,122 +41,6 @@ hasOldExtension path = takeExtension path == ".nprolog"
 
 oldExtensionMessage :: String
 oldExtensionMessage = "the .nprolog extension is deprecated and 4.0 will not read it; rename the file to .infera"
-
-type ModuleConf = Map String FilePath
-
-confNames :: [FilePath]
-confNames = ["neoprolog.conf", "infera.conf"]
-
-findConf :: IO (Maybe FilePath)
-findConf = do
-  local <- firstExisting confNames
-  case local of
-    Just p -> return (Just p)
-    Nothing -> do
-      home <- getHomeDirectory
-      firstExisting [home </> "nprolog" </> n | n <- confNames]
-  where
-    firstExisting [] = return Nothing
-    firstExisting (p : ps) = do
-      e <- doesFileExist p
-      if e then return (Just p) else firstExisting ps
-
-loadConf :: IO ModuleConf
-loadConf = do
-  mpath <- findConf
-  case mpath of
-    Nothing -> return Map.empty
-    Just path -> do
-      contents <- readFile path
-      let rows = map words (filter (\l -> take 1 l /= "" && take 1 l /= "#") (lines contents))
-      return (Map.fromList [(key, fp) | [key, fp] <- rows])
-
-registerModule :: FilePath -> IO ()
-registerModule path = do
-  absPath <- canonicalizePath path
-  let modName = takeBaseName absPath
-      hash = sha1Hex absPath
-      key = modName ++ "#" ++ hash
-  appendFile "neoprolog.conf" (key ++ " " ++ absPath ++ "\n")
-  putStrLn ("Registered " ++ key ++ " -> " ++ absPath)
-
-parseModRef :: String -> Maybe (String, String)
-parseModRef s = case break (== '#') s of
-  (modName, '#' : hash) | not (null modName), not (null hash) -> Just (modName, hash)
-  _ -> Nothing
-
--- ─── QUALIFICATION ───────────────────────────────────────────────────────────
-
-definedNames :: [TopLevel] -> [String]
-definedNames items =
-  nub $
-    [f | TLClause c <- items, Just (f, _) <- [clauseKey c]]
-      ++ [declName d | TLDecl d <- items]
-
-qualifyTerm :: String -> [String] -> Term -> Term
-qualifyTerm m known t = case t of
-  Atom f | f `elem` known -> Atom (m ++ ":" ++ f)
-  Compound f as
-    | f `elem` known -> Compound (m ++ ":" ++ f) (map (qualifyTerm m known) as)
-    | otherwise -> Compound f (map (qualifyTerm m known) as)
-  _ -> t
-
-qualifyItem :: String -> [String] -> TopLevel -> TopLevel
-qualifyItem m known item = case item of
-  TLClause (Clause h b n) -> TLClause (Clause (qualifyTerm m known h) (map (qualifyTerm m known) b) n)
-  TLDecl d
-    | declName d `elem` known -> TLDecl d {declName = m ++ ":" ++ declName d}
-    | otherwise -> TLDecl d
-  other -> other
-
--- ─── IMPORTS ─────────────────────────────────────────────────────────────────
-
-processImport :: ModuleConf -> [String] -> String -> IO (Either String [TopLevel])
-processImport conf visited modRef = case parseModRef modRef of
-  Nothing -> return (Left ("Invalid module reference: " ++ modRef))
-  Just (modName, _) -> case Map.lookup modRef conf of
-    Nothing -> return (Left ("Module '" ++ modRef ++ "' not found in neoprolog.conf"))
-    Just fp
-      | modRef `elem` visited -> return (Right [])
-      | otherwise -> do
-          result <- CE.try (readFile fp) :: IO (Either CE.SomeException String)
-          case result of
-            Left ex -> return (Left (show ex))
-            Right contents -> case parseFile contents of
-              Left err -> return (Left err)
-              Right items -> do
-                nested <- expandImports conf (modRef : visited) items
-                case nested of
-                  Left err -> return (Left err)
-                  Right (own, _) ->
-                    let known = definedNames own
-                     in return (Right (map (qualifyItem modName known) own))
-
--- Expand imports; returns (program items, inline queries).
-expandImports :: ModuleConf -> [String] -> [TopLevel] -> IO (Either String ([TopLevel], [Query]))
-expandImports conf visited = foldM step (Right ([], []))
-  where
-    step (Left e) _ = return (Left e)
-    step (Right (items, qs)) item = case item of
-      TLQuery q -> return (Right (items, qs ++ [q]))
-      TLDirective [Compound "import" [StrLit ref]] -> do
-        res <- processImport conf visited ref
-        case res of
-          Left e -> return (Left e)
-          Right imported -> return (Right (items ++ imported, qs))
-      TLDirective goals
-        | Just _ <- addDirective goals emptyProgram -> return (Right (items ++ [item], qs))
-        | otherwise -> return (Left ("Unknown directive: " ++ show goals))
-      _ -> return (Right (items ++ [item], qs))
-
--- | Resolve imports and directives in a parsed file.
-processTopLevels :: ModuleConf -> [TopLevel] -> IO (Either String ([TopLevel], [Query]))
-processTopLevels conf items = do
-  expanded <- expandImports conf [] [i | i <- items, case i of TLDirective [Atom "noprelude"] -> False; TLDirective [Compound "import" [StrLit n]] -> take 4 n /= "std/"; _ -> True]
-  pure $ do
-    (own,qs) <- expanded
-    lib <- standardItems (own ++ [i | i <- items, case i of TLDirective [Atom "noprelude"] -> True; TLDirective [Compound "import" [StrLit n]] -> take 4 n == "std/"; _ -> False])
-    pure (lib,qs)
 
 -- | Build and analyse a program, refusing it when a predicate performs
 -- effects without an @unsafe@ declaration.
@@ -207,49 +78,48 @@ preloadFiles prog goals = do
 programGoals :: Program -> [Term]
 programGoals prog = concat [clauseBody cl | p <- programPreds prog, cl <- IM.elems (predClauses p)]
 
--- | Load program source text (with imports) into an inferred program.
-loadSource :: ModuleConf -> String -> IO (Either String (Program, [Query]))
-loadSource conf src = case parseLocatedFile "<source>" src of
-  Left (_, err) -> pure (Left err)
-  Right items -> do
-    expanded <- CE.try (expandLocatedItems readItems conf [] items)
-    case expanded of
-      Left err -> pure (Left (show (err :: CE.IOException)))
-      Right (Left (_, err)) -> pure (Left err)
-      Right (Right raw) -> case expandStandard raw of
-        Left err -> pure (Left err)
-        Right located -> case buildChecked (map locatedItem located) of
+-- | Load program source text. Relative imports resolve from the current
+-- folder, as if the text were a file there.
+loadSource :: String -> IO (Either String (Program, [Query]))
+loadSource src = do
+  here <- getCurrentDirectory
+  let root = here </> "<source>"
+  case parseLocatedFile root src of
+    Left (_, err) -> pure (Left err)
+    Right items -> do
+      linked <- CE.try (linkProgram (resolveFile Map.empty) root items)
+      case linked of
+        Left err -> pure (Left (show (err :: CE.IOException)))
+        Right (Left (_, err)) -> pure (Left err)
+        Right (Right located) -> case checkBuiltins located >> buildChecked (map locatedItem located) of
           Left err -> pure (Left err)
           Right prog -> do
             let queries = [query | item <- located, TLQuery query <- [locatedItem item]]
                 sourced = prog {progSources = sourceMap located}
             loaded <- preloadFiles sourced (programGoals sourced ++ concatMap queryGoals queries)
             pure (Right (loaded, queries))
-  where
-    readItems visited file = do
-      result <- CE.try (readFile file >>= \text -> length text `seq` pure text)
-      case result of
-        Left err -> pure (Left (SourceSpan file 1 1 1 2, show (err :: CE.IOException)))
-        Right text -> case parseLocatedFile file text of
-          Left err -> pure (Left err)
-          Right located -> expandLocatedItems readItems conf visited located
+
+-- | Link program text that imports no files (standard modules only).
+linkText :: FilePath -> [LocatedTopLevel] -> Either String [LocatedTopLevel]
+linkText name items = either (Left . snd) Right (runIdentity (linkProgram noFileImports name items))
 
 -- Run mode loads code and source maps without reading any legacy literal
 -- paths or inline-query inputs ahead of execution.
 loadRunnable :: FilePath -> IO (Either String Program)
 loadRunnable path = do
-  loaded<-loadLocatedFile path
+  loaded <- loadLocatedFile path
   pure $ do
-    items<-either (Left . snd) Right loaded
-    p<-buildChecked(map locatedItem items)
-    pure p{progSources=sourceMap items}
+    items <- either (Left . snd) Right loaded
+    checkBuiltins items
+    p <- buildChecked (map locatedItem items)
+    pure p {progSources = sourceMap items}
 
 loadFile :: FilePath -> IO (Either String (Program, [Query]))
 loadFile path = do
   result <- loadLocatedFile path
   case result of
     Left (_, err) -> pure (Left err)
-    Right located -> case buildChecked (map locatedItem located) of
+    Right located -> case checkBuiltins located >> buildChecked (map locatedItem located) of
       Left err -> pure (Left err)
       Right program -> do
         let queries = [query | item <- located, TLQuery query <- [locatedItem item]]
@@ -257,8 +127,8 @@ loadFile path = do
         loaded <- preloadFiles sourced (programGoals sourced ++ concatMap queryGoals queries)
         pure (Right (loaded, queries))
 
--- | Resolve imports while retaining the owning file and item range. Import
--- queries are ignored, just as they are by 'loadSource'.
+-- | Load a file and everything it imports, keeping each item's file and range.
+-- Queries of imported files are dropped.
 loadLocatedFile :: FilePath -> IO (Either (SourceSpan, String) [LocatedTopLevel])
 loadLocatedFile = loadLocatedWithSources []
 
@@ -268,62 +138,73 @@ loadLocatedFile = loadLocatedWithSources []
 loadLocatedWithSources :: [(FilePath, String)] -> FilePath -> IO (Either (SourceSpan, String) [LocatedTopLevel])
 loadLocatedWithSources sources path = do
   result <- CE.try $ do
-    conf <- loadConf
     overrides <- Map.fromList <$> mapM (\(file, src) -> do
       absolute <- canonicalizePath file
       pure (absolute, src)) sources
     absolute <- canonicalizePath path
-    expand overrides conf [] absolute
+    root <- readSource overrides absolute
+    case root of
+      Left err -> pure (Left (SourceSpan path 1 1 1 2, err))
+      Right src -> case parseLocatedFile absolute src of
+        Left err -> pure (Left err)
+        Right items -> do
+          linkProgram (resolveFile overrides) absolute items
   pure $ case result of
     Left ex -> Left (SourceSpan path 1 1 1 2, show (ex :: CE.IOException))
-    Right value -> value >>= \items -> either (Left . (,) (SourceSpan path 1 1 1 2)) Right (expandStandard items)
-  where
-    expand overrides conf visited file = do
-      input <- case Map.lookup file overrides of
-        Just src -> pure (Right src)
-        Nothing -> CE.try (readFile file >>= \s -> length s `seq` pure s)
-      case input of
-        Left ex -> pure (Left (SourceSpan file 1 1 1 2, show (ex :: CE.IOException)))
-        Right src -> case parseLocatedFile file src of
-          Left err -> pure (Left err)
-          Right items -> expandLocatedItems (expand overrides conf) conf visited items
+    Right value -> value
 
--- The ordinary loader and editor snapshots share the same expansion order
--- and qualification. Clause source ordinals must describe that exact order.
-expandLocatedItems :: ([String] -> FilePath -> IO (Either (SourceSpan, String) [LocatedTopLevel]))
-  -> ModuleConf -> [String] -> [LocatedTopLevel]
-  -> IO (Either (SourceSpan, String) [LocatedTopLevel])
-expandLocatedItems readItems conf visited items0 = fmap reverse <$> foldM step (Right []) items0
+readSource :: Map.Map FilePath String -> FilePath -> IO (Either String String)
+readSource overrides file = case Map.lookup file overrides of
+  Just src -> pure (Right src)
+  Nothing -> do
+    r <- CE.try (readFile file >>= \s -> length s `seq` pure s)
+    pure (either (\ex -> Left (show (ex :: CE.IOException))) Right r)
+
+-- | Find an imported file: the reference is relative to the importing file and
+-- has no extension. @.infera@ is tried first, then the 2.x @.nprolog@.
+resolveFile :: Map.Map FilePath String -> FilePath -> String -> IO (Either (Maybe SourceSpan, String) (FilePath, [LocatedTopLevel]))
+resolveFile overrides importer ref = do
+  let base = takeDirectory importer </> ref
+      candidates = [base <.> "infera", base <.> "nprolog"]
+  found <- firstExisting candidates
+  case found of
+    Nothing -> pure (Left (Nothing, "cannot find " ++ ref ++ ": looked for " ++ base <.> "infera"))
+    Just file -> do
+      absolute <- canonicalizePath file
+      src <- readSource overrides absolute
+      pure $ case src of
+        Left err -> Left (Just (SourceSpan absolute 1 1 1 2), err)
+        Right text -> case parseLocatedFile absolute text of
+          Left (at, err) -> Left (Just at, err)
+          Right items -> Right (absolute, items)
   where
-    -- The accumulator is reversed: appending each item to the end was
-    -- quadratic in the number of clauses.
-    step (Left err) _ = pure (Left err)
-    step (Right acc) item = case locatedItem item of
-      TLDirective [Compound "import" [StrLit ref]] | take 4 ref == "std/" ->
-        pure $ case standardModule ref of
-          Left err -> Left (locatedSpan item,err)
-          Right _ -> Right (item:acc)
-      TLDirective [Atom "noprelude"] -> pure (Right (item:acc))
-      TLDirective [Compound "import" [StrLit ref]] ->
-        case parseModRef ref of
-          Nothing -> pure (Left (locatedSpan item, "Invalid module reference: " ++ ref))
-          Just (name, _) -> case Map.lookup ref conf of
-            Nothing -> pure (Left (locatedSpan item, "Module '" ++ ref ++ "' not found in neoprolog.conf"))
-            Just file
-              | ref `elem` visited -> pure (Right acc)
-              | otherwise -> do
-                  absolute <- canonicalizePath file
-                  nested <- readItems (ref : visited) absolute
-                  pure $ do
-                    imported <- nested
-                    let own = [i | i <- imported, case locatedItem i of TLQuery _ -> False; _ -> True]
-                        known = definedNames (map locatedItem own)
-                    pure (reverse [i
-                      { locatedItem = qualifyItem name known (locatedItem i),
-                        locatedGoalSpans = [(qualifyTerm name known term, loc)
-                          | (term, loc) <- locatedGoalSpans i]
-                      } | i <- own] ++ acc)
-      TLDirective goals
-        | Nothing <- addDirective goals emptyProgram ->
-            pure (Left (locatedSpan item, "Unknown directive: " ++ show goals))
-      _ -> pure (Right (item : acc))
+    firstExisting [] = pure Nothing
+    firstExisting (p : ps) = do
+      inOverride <- (\a -> Map.member a overrides) <$> canonicalizePath p
+      e <- doesFileExist p
+      if e || inOverride then pure (Just p) else firstExisting ps
+
+-- | Defining a builtin is an error: calls always go to the builtin, so the
+-- clauses would never run.
+builtinClash :: [LocatedTopLevel] -> Either (SourceSpan, String) ()
+builtinClash located =
+  forM_ located $ \item -> case locatedItem item of
+    TLClause c
+      | Just key@(name, arity) <- clauseKey c,
+        isBuiltinKey key,
+        not (isLibrary (spanFile (locatedSpan item))) ->
+          Left (maybe (locatedSpan item) id (locatedHeadSpan item),
+            name ++ "/" ++ show arity ++ " is a builtin, and a program cannot define it; "
+              ++ (if locatedIsDCG item
+                    then "a DCG rule adds two arguments, so rename the nonterminal (for example my_" ++ name ++ ")"
+                    else "rename the predicate (for example my_" ++ name ++ ")"))
+    _ -> Right ()
+  where
+    isLibrary file = take 5 file == "<std/"
+
+checkBuiltins :: [LocatedTopLevel] -> Either String ()
+checkBuiltins = either (\(sp, err) -> Left (spanFile sp ++ ":" ++ show (spanLine sp) ++ ": " ++ err)) Right . builtinClash
+
+isBuiltinKey :: (String, Int) -> Bool
+isBuiltinKey ("call", n) = n >= 1
+isBuiltinKey (n, a) = isJust (builtinDet n a) || (n, a) `elem` effectKeys

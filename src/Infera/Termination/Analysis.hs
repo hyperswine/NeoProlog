@@ -418,7 +418,7 @@ verdictsWith builtin raw prog = foldl' component Map.empty sccs
       | otherwise =
           let allPositions=[0..snd k-1]
               parameter=any (\m->any (\c->case callTarget c of CallParameter->True; _->False) (calls m)) (Set.toList group)
-              hooks=any (isSuffixOf ":attr_unify_hook" . fst . predKey) preds
+              hooks=any (isSuffixOf ".attr_unify_hook" . fst . predKey) preds
               attempt numeric positions = prove known group k (Set.fromList positions) numeric
               candidates = nub ([[]] ++ [[i] | i<-allPositions] ++ subsetsOf 2 allPositions ++ subsetsOf 3 allPositions ++ [allPositions])
               minimal numeric = foldl' (\found s -> if any (\a->all (`elem` s) a) found then found else case attempt numeric s of Right ()->found++[s]; _->found) (if numeric then structural else []) candidates
@@ -494,7 +494,7 @@ builtinFailure (name,_) ground ints args
   | name `elem` ["std_native_between","between"] = ["between needs bound integer limits" | not(integerArgument ints args 0 && integerArgument ints args 1)]
   | name `elem` ["label","labeling"] = ["labeling needs a verified finite CLP domain"]
   | name `elem` ["std_native_bagof","std_native_setof","aggregate_all"] = ["collection requires a statically total goal"]
-  | name `elem` ["call","phrase","put_attr","freeze","when"] = ["unknown closure or attribute hook"]
+  | name `elem` ["call","phrase","put_attr","coroutine.freeze","coroutine.when"] = ["unknown closure or attribute hook"]
   | otherwise = []
 
 subsetsOf :: Int -> [a] -> [[a]]

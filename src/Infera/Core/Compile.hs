@@ -56,8 +56,8 @@ import Data.Array.Unboxed (UArray)
 import Data.Bits (shiftR, (.&.))
 import Control.Concurrent.MVar (MVar, modifyMVar, newMVar, withMVar)
 import Data.IORef
-import Data.List (nub)
-import Data.Maybe (isJust, isNothing)
+import Data.List (nub, stripPrefix)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.IntSet as IS
 import qualified Data.Map.Strict as Map
@@ -1511,10 +1511,10 @@ compileClause ctx sigs clause = do
             standardLength (ctxProgram ctx) -> [GCount innerGoals (PSlot result) originalBody]
         _ -> originalBody
       body = case S.clauseKey clause of
-        Just ("get_assoc",3) | standardPredicates "std/assoc" [("get_assoc",3)] (ctxProgram ctx) ->
+        Just ("assoc.get_assoc",3) | standardPredicates "std/assoc" [("assoc.get_assoc",3)] (ctxProgram ctx) ->
           [GAssoc False (map boundPattern headPatterns) originalBody]
-        Just ("put_assoc",4) | not (null originalBody),
-          standardPredicates "std/assoc" [("put_assoc",4),("std_assoc_height",2),("std_assoc_node",5),("std_assoc_balance",5)] (ctxProgram ctx) ->
+        Just ("assoc.put_assoc",4) | not (null originalBody),
+          standardPredicates "std/assoc" [("assoc.put_assoc",4),("assoc.std_assoc_height",2),("assoc.std_assoc_node",5),("assoc.std_assoc_balance",5)] (ctxProgram ctx) ->
           [GAssoc True (map boundPattern headPatterns) originalBody]
         _ -> countedBody
   trusted <-
@@ -1547,15 +1547,34 @@ standardLength :: P.Program -> Bool
 standardLength = standardPredicates "std/list"
   [("length",2),("std_list_len_to",2),("std_list_len_from",2),("std_list_len_acc",3)]
 
+-- The linker names a library predicate NS.name (the prelude keeps the bare
+-- name unless the program defines it) and rewrites the names its clauses call
+-- the same way. Each key is looked up exactly as given, so a caller names the
+-- predicate a call really reaches; it is the shipped one when its clauses are
+-- the module's own once that namespace is taken off.
 standardPredicates :: String -> [PredKey] -> P.Program -> Bool
 standardPredicates moduleName keys program = case standardModule moduleName of
   Left _ -> False
   Right items -> all same keys
     where
+      shipped (name, arity) = [cl | item <- items, S.TLClause cl <- [S.locatedItem item],
+                                    S.clauseKey cl == Just (libraryLocal moduleName name, arity)]
       same key = case P.lookupPred key program of
         Just p -> null (P.predDecls p) && not (P.predIsDynamic program p) &&
-          IM.elems (P.predClauses p) == [cl | item <- items, S.TLClause cl <- [S.locatedItem item], S.clauseKey cl == Just key]
+          map local (IM.elems (P.predClauses p)) == shipped key
         Nothing -> False
+      local cl = cl { S.clauseHead = unqualify (S.clauseHead cl), S.clauseBody = map unqualify (S.clauseBody cl) }
+      unqualify term = case term of
+        Atom name -> Atom (libraryLocal moduleName name)
+        Compound name args -> Compound (libraryLocal moduleName name) (map unqualify args)
+        _ -> term
+
+-- "std/assoc" names its predicates "assoc.NAME".
+libraryPrefix :: String -> String
+libraryPrefix moduleName = reverse (takeWhile (/= '/') (reverse moduleName)) ++ "."
+
+libraryLocal :: String -> String -> String
+libraryLocal moduleName name = fromMaybe name (stripPrefix (libraryPrefix moduleName) name)
 
 argSort :: P.Signature -> Int -> S.Sort
 argSort sig i = case drop i (P.sigArgs sig) of

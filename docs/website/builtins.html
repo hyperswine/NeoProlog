@@ -113,7 +113,7 @@
 <h2 id="directives" data-dash="Guide:Directives">Directives <a class="anchor" href="#directives">#</a></h2>
 <table>
 <tr><th>Directive</th><th>Meaning</th></tr>
-<tr><td id="import" data-dash="Directive:import"><code>&lt;- import "mod#hash".</code></td><td>import a registered module (see <a href="tools.html#modules">modules</a>)</td></tr>
+<tr><td id="import" data-dash="Directive:import"><code>&lt;- import "std/dcg".</code>, <code>&lt;- import "./lib/shapes".</code></td><td>make a namespace: its predicates are called as <code>dcg.number</code> or <code>shapes.area</code>; <code>as NAME</code> chooses the name (see <a href="tools.html#modules">Modules</a>)</td></tr>
 <tr><td id="dir-table" data-dash="Directive:table"><code>&lt;- table.</code> / <code>&lt;- notable.</code></td><td>tabling on/off by default for this file</td></tr>
 <tr><td id="dir-index" data-dash="Directive:index"><code>&lt;- index.</code> / <code>&lt;- noindex.</code></td><td>indexing on/off by default</td></tr>
 </table>

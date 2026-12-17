@@ -53,7 +53,8 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Char (toLower, toUpper)
 import qualified Infera.TermToolkit as Toolkit
-import Infera.Standard (expandStandard)
+import Data.Functor.Identity (runIdentity)
+import Infera.Standard (linkProgram, noFileImports)
 import Infera.Stratification (needsWellFounded)
 import Infera.Arith
 import Infera.CLP
@@ -381,7 +382,7 @@ wakeAttributes env fuel st =
   let pending=[((v,m),value,walk (subst st) (Var v)) | ((v,m),value)<-Map.toAscList(ssAttributes st), walk (subst st) (Var v)/=Var v]
   in if null pending then [Found st] else
        let ready=st{ssAttributes=foldr (Map.delete . (\(key,_,_)->key)) (ssAttributes st) pending}
-           hooks=[Compound (m++":attr_unify_hook") [value,other] | ((_,m),value,other)<-pending]
+           hooks=[Compound (m++".attr_unify_hook") [value,other] | ((_,m),value,other)<-pending]
        in solveGoals env fuel ready hooks
 
 -- | The body that @call@ runs. What its variables stand for now is part of
@@ -438,7 +439,7 @@ solveGoalRaw env fuel st g0 =
         Compound "unify" [a, b] -> checked st (storeUnify store a b)
         Compound "equiv" [a, b] ->
           if deepWalk s a == deepWalk s b then [Found st] else []
-        Compound "neq" [a,b] | Just _ <- lookupPred ("dif",2) (envProg env) -> solveGoal env fuel st (Compound "dif" [a,b])
+        Compound "neq" [a,b] | Just _ <- lookupPred ("coroutine.dif",2) (envProg env) -> solveGoal env fuel st (Compound "coroutine.dif" [a,b])
         Compound "neq" [a, b] -> checked st (addDiseq a b store)
         Compound "is" [lhs, rhs] -> case evalArithSafe s rhs of
           Left err -> [BranchError err]
@@ -1538,7 +1539,7 @@ solveQueryIn env prog q =
       in Found st{ssResidualGoals=goals}
     residual item=item
     attributeGoals st v m value =
-      let key=(m++":attribute_goals",3); next=ssFresh st
+      let key=(m++".attribute_goals",3); next=ssFresh st
           goal=Compound(fst key)[Var v,Var next,nil]
       in case lookupPred key prog of
         Nothing->[Compound "put_attr"[Var v,Atom m,deepWalk(subst st)value]]
@@ -1650,7 +1651,7 @@ loadProgramText :: String -> Either String Program
 loadProgramText src = do
   _ <- parseProgram src
   raw <- either (Left . snd) Right (parseLocatedFile "<program>" src)
-  located <- expandStandard raw
+  located <- either (Left . snd) Right (runIdentity (linkProgram noFileImports "<program>" raw))
   let items = map locatedItem located
   let prog = inferProgram ((buildProgram items) {progSources = sourceMap located})
   case programViolations prog of

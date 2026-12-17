@@ -1,4 +1,6 @@
 <- import "std/verify".
+verify_one <- alias verify.verify_one.
+verify_outcomes <- alias verify.verify_outcomes.
 # 8-bit CPU: simulation, exhaustive finite proofs, and counterexamples.
 # Run: infera query examples/8bitcpu.infera
 # Tutorial and exact proof domains: docs/2026-11-17-CPU-VERIFICATION.md

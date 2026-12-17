@@ -46,15 +46,15 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert check("p 1.\n> p X?\n> p Y, true?\n", success=True) == []
     rows = check("p X <- true.\n> p Z?\n", "singleton-variable", success=True)
     assert [d["range"]["start"]["line"] for d in rows] == [0], rows  # the clause, not the query
-    # Clauses for a builtin's name and arity never run; one warning per predicate, on the head.
-    rows = check("same S T <- S == T.\nis S T <- S == T.\nis S T <- S = T.\n", "shadowed-builtin", success=True)
-    shadowed = [d for d in rows if d["code"] == "shadowed-builtin"]
-    assert len(shadowed) == 1 and shadowed[0]["severity"] == "warning", rows
+    # A program cannot define a builtin; one error per predicate, on the head.
+    rows = check("same S T <- S == T.\nis S T <- S == T.\nis S T <- S = T.\n", "builtin-redefined")
+    shadowed = [d for d in rows if d["code"] == "builtin-redefined"]
+    assert len(shadowed) == 1 and shadowed[0]["severity"] == "error", rows
     assert "is/2" in shadowed[0]["message"] and "rename" in shadowed[0]["message"], rows
     assert shadowed[0]["range"] == {"start": {"line": 1, "character": 0},
                                     "end": {"line": 1, "character": 2}}, rows
-    check("findall A B C <- A = B, B = C.\n", "shadowed-builtin", success=True)
-    check("nl -> \"x\".\n", "shadowed-builtin", success=True)
+    check("findall A B C <- A = B, B = C.\n", "builtin-redefined")
+    check("nl -> \"x\".\n", "builtin-redefined")
     assert check("my_is S T <- S == T.\n> my_is 1 1?\n", success=True) == []
     check("p : det (int: <=).\np 2.\n> p (1 + 1)?\n", success=True)
     check("p X <- call X.\n", success=True)
@@ -76,26 +76,25 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert rows[0]["range"]["start"]["line"] == 1, rows
     imported = root / "lib.infera"
     imported.write_text("greet <- missing.\n")
-    (root / "neoprolog.conf").write_text(f"lib#test {imported}\n")
-    rows = check('<- import "lib#test".\n> lib:greet?\n', "undefined-predicate")
+    rows = check('<- import "./lib".\n> lib.greet?\n', "undefined-predicate")
     assert rows[0]["file"] == str(imported), rows
     imported.write_text("greet.\n")
-    check('<- import "lib#test".\n> lib:greet?\n', success=True)
+    check('<- import "./lib".\n> lib.greet?\n', success=True)
     # Reflection includes imported user code under its qualified name.
     imported.write_text("item a.\nitem b.\n")
     target = root / "reflect.infera"
-    target.write_text('<- import "lib#test".\n> findall X (clause (lib:item X) true) Result?\n')
+    target.write_text('<- import "./lib".\n> findall X (clause (lib.item X) true) Result?\n')
     reflected = subprocess.run([binary, "repl", str(target)], input=":sig functor\n:quit\n",
                                cwd=root, capture_output=True, text=True, timeout=20)
     assert reflected.returncode == 0 and "Result = [a, b]" in reflected.stdout, reflected
     assert "functor : semidet" in reflected.stdout, reflected
     imported.write_text("walk X <- walk X, true.\n")
-    rows = check('<- import "lib#test".\n> lib:walk 1?\n', "perf-non-tail-recursion", success=True)
+    rows = check('<- import "./lib".\n> lib.walk 1?\n', "perf-non-tail-recursion", success=True)
     suggestion = next(d for d in rows if d["code"] == "perf-non-tail-recursion")
     assert suggestion["file"] == str(imported), rows
     assert suggestion["range"]["start"] == {"line": 0, "character": 10}, rows
     imported.write_text("greet <- .\n")
-    rows = check('<- import "lib#test".\n', "load-error")
+    rows = check('<- import "./lib".\n', "load-error")
     assert rows[0]["file"] == str(imported), rows
 
     result = subprocess.run([binary, "check", "--json"], capture_output=True, text=True)
@@ -106,8 +105,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     # running program's stdout is unchanged.
     old_lib = root / "old_lib.nprolog"
     old_lib.write_text("greet a.\n")
-    (root / "neoprolog.conf").write_text((root / "neoprolog.conf").read_text() + f"old_lib#test {old_lib}\n")
-    rows = check('<- import "old_lib#test".\nmain : io.\nmain _ -> say "hi".\n', success=True)
+    rows = check('<- import "./old_lib".\nmain : io.\nmain _ -> say "hi".\n', success=True)
     assert [(row["code"], row["severity"], row["file"]) for row in rows] == [
         ("old-extension", "warning", str(old_lib))], rows
     old_main = root / "old_main.nprolog"
@@ -143,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     snapshot.write_text("greet <- missing.\n")
     result = subprocess.run([binary, "check", "--json", "--stdin", str(target),
                              "--buffer", str(imported), str(snapshot)],
-                            input='<- import "lib#test".\nmain <- lib:greet.\n', cwd=root,
+                            input='<- import "./lib".\nmain <- lib.greet.\n', cwd=root,
                             capture_output=True, text=True)
     rows = json.loads(result.stdout)["diagnostics"]
     assert result.returncode == 1 and rows[0]["file"] == str(imported), (result, rows)
@@ -191,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert "outer/0" in result.stderr and "inner/0" in result.stderr, result
     assert result.stdout == "", result
     imported.write_text("greet <-\n  X is 1 / 0.\n")
-    traced_file.write_text('<- import "lib#test".\n> lib:greet?\n')
+    traced_file.write_text('<- import "./lib".\n> lib.greet?\n')
     result = subprocess.run([binary, "trace", str(traced_file)], cwd=root,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 2 and f"{imported}:2:" in result.stderr, result
@@ -199,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     result = subprocess.run([binary, "trace", str(traced_file)], cwd=root,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 2 and f"{imported}:4:" in result.stderr, result
-    assert "lib:helper/0" in result.stderr and "lib:greet/0" in result.stderr, result
+    assert "lib.helper/0" in result.stderr and "lib.greet/0" in result.stderr, result
 
     traced_file.write_text("p a.\n")
     # A file without queries has nothing to run, which is not an error.
@@ -220,8 +218,6 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert any("say : unsafe." in d["message"] for d in rows), rows
 
     examples = Path(__file__).resolve().parent.parent / "examples"
-    (root / "neoprolog.conf").write_text(
-        f"facts#f12568529f605753c20ea9210f40d00b8318ebc4 {examples / 'facts.infera'}\n")
     for example in sorted(examples.glob("*.infera")):
         result = subprocess.run([binary, "check", "--json", str(example)], cwd=root,
                                 capture_output=True, text=True, timeout=20)
@@ -257,8 +253,8 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             "> go_out\nundefined.\ntrue.\n", "> not liar, open\nundefined.\n",
             "> liar, shut\nfalse.\n", "L = [wet] (undefined)"],
         "coroutines.infera": [
-            "X = 21, Y = 42", "> dif A B, A = 1, B = 1\nfalse.\n",
-            "A = 1, when (different (f 1 B) (f 1 2)) true",
+            "X = 21, Y = 42", "> coroutine.dif A B, A = 1, B = 1\nfalse.\n",
+            "A = 1, coroutine.when (different (f 1 B) (f 1 2)) true",
             "Map = [pair wa red, pair nt green, pair sa blue, pair q red, pair nsw green, pair v red]",
             "N = 6\n"],
         "theorem_prover.infera": ["Depth = 2\n", "Depth = 1\n", "_G1)\ntrue."],
@@ -291,40 +287,93 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
         assert not missing, (name, missing, result.stdout)
     print("Classic example answers acceptance passed")
 
-    # A fresh checkout uses the tracked relative-path map, without a local registration.
+    # Imports are paths relative to the importing file, so a copied project
+    # works wherever it is put, without any configuration.
     project = root / "portable-project"
     (project / "examples").mkdir(parents=True)
-    (project / "infera.conf").write_text((examples.parent / "infera.conf").read_text())
     for name in ["facts.infera", "facts2.infera"]:
         (project / "examples" / name).write_text((examples / name).read_text())
     portable = project / "examples" / "facts2.infera"
-    result = subprocess.run([binary, "check", "--json", str(portable)], cwd=project,
+    result = subprocess.run([binary, "check", "--json", str(portable)], cwd=root,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and not [d for d in json.loads(result.stdout)["diagnostics"]
                                           if d["severity"] == "error"], result
-    result = subprocess.run([binary, "query", str(portable)], cwd=project, input="",
+    result = subprocess.run([binary, "query", str(portable)], cwd=root, input="",
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 0 and "R = 24" in result.stdout, result
+    assert result.returncode == 0 and "_R = 24" in result.stdout, result
 
-    # Import IDs remain exact keys; a filename match does not rescue a stale ID.
+    # Module IDs and registration are gone, with a hint at the new form.
     stale = project / "stale.infera"
-    stale.write_text('<- import "facts#not-registered".\n')
+    stale.write_text('<- import "facts#f12568529f605753c20ea9210f40d00b8318ebc4".\n')
     result = subprocess.run([binary, "check", "--json", str(stale)], cwd=project,
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 1 and any(d["code"] == "load-error" for d in json.loads(result.stdout)["diagnostics"]), result
-
-    # Registration writes its own path-derived key, which can be imported directly.
-    result = subprocess.run([binary, "reg", str(project / "examples" / "facts.infera")], cwd=project,
-                            capture_output=True, text=True, timeout=20)
-    assert result.returncode == 0, result
-    key = (project / "neoprolog.conf").read_text().split()[0]
-    assert key.startswith("facts#")
-    fresh = project / "fresh.infera"
-    fresh.write_text(f'<- import "{key}".\n> facts:factorial 5 Result?\n')
-    result = subprocess.run([binary, "query", str(fresh)], cwd=project, input="",
-                            capture_output=True, text=True, timeout=20)
-    assert result.returncode == 0 and "Result = 120" in result.stdout, result
+    rows = json.loads(result.stdout)["diagnostics"]
+    assert result.returncode == 1 and rows[0]["code"] == "load-error" and '<- import \"./facts\"' in rows[0]["message"], result
+    result = subprocess.run([binary, "reg", str(portable)], cwd=project, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 2 and "import a file by its path" in result.stderr, result
+    assert not (project / "neoprolog.conf").exists()
     print("DCG newline, dynamic declaration and portable module acceptance passed")
+
+    # Namespaces (the 3.0 plan, section 3.2 as decided): an import makes a
+    # namespace, names are qualified with a full stop, aliases are per file,
+    # and a library always calls its own definitions.
+    space = root / "namespaces"
+    (space / "lib").mkdir(parents=True)
+    (space / "lib" / "shapes.infera").write_text(
+        "area (rect W H) A <- A is W * H.\n"
+        "double X Y <- Y is X * 2.\n"
+        "doubled Xs Ys <- maplist double Xs Ys.\n"
+        "> area (rect 1 1) A?\n")
+    (space / "other").mkdir()
+    (space / "other" / "shapes.infera").write_text("sides 4.\n")
+    (space / "lib" / "inner.infera").write_text('<- import "../other/shapes".\nfour S <- shapes.sides S.\n')
+    def ns(source, *goal):
+        target = space / "main.infera"
+        target.write_text(source)
+        return subprocess.run([binary, "query", str(target), *goal], cwd=root,
+                              capture_output=True, text=True, timeout=20)
+    result = ns('<- import "./lib/shapes".\n> shapes.area (rect 2 3) A?\n')
+    # The imported file's own query does not run.
+    assert result.returncode == 0 and result.stdout == "> shapes.area (rect 2 3) A\nA = 6\n", result
+    # A name passed as data is looked up in the file where it is written.
+    result = ns('<- import "./lib/shapes".\ndouble X Y <- Y is X * 3.\n'
+                '> shapes.doubled [1, 2] A?\n> maplist double [1, 2] B?\n')
+    assert result.stdout.splitlines()[1] == "A = [2, 4]" and result.stdout.splitlines()[3] == "B = [3, 6]", result
+    # A program's append replaces the name in the program only: the library's
+    # number still parses with the library's append.
+    result = ns('<- import "std/dcg".\nnumber <- alias dcg.number.\nappend X Y <- X = Y.\n'
+                '> phrase (number N) "1.5"?\n> append A 1?\n> list.append [1] [2] L?\n')
+    assert "N = 1.5" in result.stdout and "A = 1" in result.stdout and "L = [1, 2]" in result.stdout, result
+    # Import with a chosen name; two imports with one name are an error.
+    result = ns('<- import "./lib/shapes".\n<- import "./other/shapes" as other.\n> other.sides S, shapes.double S D?\n')
+    assert result.returncode == 0 and "S = 4, D = 8" in result.stdout, result
+    for source, message in [
+            ('<- import "./lib/shapes".\n<- import "./other/shapes".\n', "two imports are named shapes"),
+            ('> str.split "a" "," P?\n', "unknown namespace str"),
+            ('<- import "./lib/inner".\n> shapes.sides S?\n', "unknown namespace shapes"),
+            ('<- import "./lib/shapes".\n> shapes.missing?\n', "shapes has no predicate missing"),
+            ('<- import "./lib/shapes".\n> shapes:area (rect 1 1) A?\n', "written shapes.area, not shapes:area"),
+            ('<- import "std/dcg".\nnumber <- alias dcg.number.\nnumber 1.\n', "clashes with this file's own predicate"),
+            ('number <- alias number.\n', "an alias names a qualified predicate"),
+            ('<- import "./lib/nothing".\n', "cannot find ./lib/nothing"),
+            ('<- import "lib/shapes".\n', "relative to this one"),
+            ('<- import "./lib/shapes" as Shapes.\n', "<- import \"PATH\" as NAME"),
+            ('<- frobnicate.\n', "unknown directive")]:
+        result = ns(source)
+        assert result.returncode == 2 and message in result.stderr, (source, result)
+    # Imports are not transitive, but a module's own imports work inside it.
+    result = ns('<- import "./lib/inner".\n> inner.four S?\n')
+    assert result.returncode == 0 and "S = 4" in result.stdout, result
+    # Library helpers do not clash with a program's names.
+    result = ns('std_list_rev X X.\n> reverse [1, 2, 3] R, std_list_rev a B?\n')
+    assert result.returncode == 0 and "R = [3, 2, 1], B = a" in result.stdout, result
+    # check reports a missing namespace at the import's line.
+    target = space / "main.infera"
+    target.write_text('p.\n<- import "./lib/nothing".\n')
+    rows = json.loads(subprocess.run([binary, "check", "--json", str(target)], cwd=root,
+                                     capture_output=True, text=True, timeout=20).stdout)["diagnostics"]
+    assert rows[0]["code"] == "load-error" and rows[0]["range"]["start"]["line"] == 1, rows
+    print("Namespace, alias and library isolation acceptance passed")
 
     # The command line of the 3.0 plan, section 3.1: commands, options and
     # exit statuses (0 success, 1 a negative result, 2 no result).

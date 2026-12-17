@@ -1,5 +1,7 @@
 <- import "std/dcg".
+string_without <- alias dcg.string_without.
 <- import "std/net".
+crlf <- alias net.crlf.
 # Serve one request. Port 0 chooses an available port and prints its address.
 main : io.
 main [PortText] -> { str_num PortText Port }, open (listen "127.0.0.1" Port) update Result,

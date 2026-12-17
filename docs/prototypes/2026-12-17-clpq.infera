@@ -43,8 +43,8 @@ depend [t P _ | Ts] V <- (get_attr P lin (par Ds) -> true ; Ds = []), (has V Ds 
 has V [W | Ws] <- (V == W -> true ; has V Ws).
 redo [] .
 redo [D | Ds] <- (var D, get_attr D lin (def E) -> renorm E F, define D F ; true), redo Ds.
-lin:attr_unify_hook (def E) X <- renorm E L, lf X M, scale (r -1 1) M N, plus_ L N Z, zero Z.
-lin:attr_unify_hook (par Ds) X <- (var X, not (get_attr X lin _) -> put_attr X lin (par Ds) ; true), redo Ds.
+lin.attr_unify_hook (def E) X <- renorm E L, lf X M, scale (r -1 1) M N, plus_ L N Z, zero Z.
+lin.attr_unify_hook (par Ds) X <- (var X, not (get_attr X lin _) -> put_attr X lin (par Ds) ; true), redo Ds.
 gcd : unsafe.
 value : unsafe.
 lf : unsafe.
@@ -67,7 +67,7 @@ redo : unsafe.
 has : unsafe.
 num : unsafe.
 integer_ : unsafe.
-lin:attr_unify_hook : unsafe.
+lin.attr_unify_hook : unsafe.
 # P principal, T periods, I monthly rate, R repayment, B balance
 mortgage P 0 _ _ P.
 mortgage P T I R B <- T > 0, lin (P1 = P * (1 + I) - R), U is T - 1, mortgage P1 U I R B.

@@ -16,6 +16,7 @@ import qualified Infera.Module as Module
 import Infera.Program
 import Infera.Syntax
 import System.Directory (canonicalizePath, getTemporaryDirectory, removeFile)
+import System.FilePath (takeBaseName, takeDirectory, takeFileName, (</>))
 import System.IO (hClose, hPutStr, openTempFile)
 
 unit :: PropertyT IO () -> Property
@@ -185,26 +186,28 @@ prop_located_runtime_error = unit $ do
 
 prop_expanded_dcg_and_source_loader :: Property
 prop_expanded_dcg_and_source_loader = unit $ do
-  loaded <- evalIO (Module.loadSource Map.empty (unlines ["<- notable.", "bad -> { X is 1 / 0 }."]))
+  loaded <- evalIO (Module.loadSource (unlines ["<- notable.", "bad -> { X is 1 / 0 }."]))
   (program, _) <- evalEither loaded
   query <- queryText "phrase bad nil?"
   let emitted = events (Reference.traceQuery program query)
       errors = [event | event <- emitted, Trace.traceError event == Just DivisionByZero]
   event <- evalMaybe (case errors of value : _ -> Just value; [] -> Nothing)
   site <- evalMaybe (Trace.traceSpan event)
-  spanFile site === "<source>"
+  takeFileName (spanFile site) === "<source>"
   spanLine site === 2
 
 prop_imported_runtime_origin :: Property
 prop_imported_runtime_origin = unit $ do
   temporary <- evalIO getTemporaryDirectory
-  (path, loaded) <- evalIO $ bracket (openTempFile temporary "infera-trace-import.infera")
+  (path, loaded) <- evalIO $ bracket (openTempFile temporary "dep.infera")
     (\(file, _) -> removeFile file) $ \(file, handle) -> do
       hPutStr handle "inner <-\n  X is 1 / 0.\n> inner?\n"
       hClose handle
       canonical <- canonicalizePath file
-      result <- Module.loadSource (Map.singleton "dep#trace" file)
-        "<- import \"dep#trace\".\nouter <- dep:inner.\n"
+      let root = takeDirectory file </> "infera-trace-root.infera"
+      writeFile root ("<- import \"./" ++ takeBaseName file ++ "\" as dep.\nouter <- dep.inner.\n")
+      result <- Module.loadFile root
+      removeFile root
       pure (canonical, result)
   (program, inline) <- evalEither loaded
   length inline === 0
@@ -215,7 +218,7 @@ prop_imported_runtime_origin = unit $ do
   site <- evalMaybe (Trace.traceSpan event)
   spanFile site === path
   spanLine site === 2
-  assert (("dep:inner", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames event))
+  assert (("dep.inner", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames event))
 
 prop_trace_order_and_mutual_tables :: Property
 prop_trace_order_and_mutual_tables = unit $ do

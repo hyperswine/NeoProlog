@@ -405,19 +405,31 @@ identChars = many (alphaNumChar <|> char '_')
 
 -- ─── TERM PARSER ─────────────────────────────────────────────────────────────
 
--- Lower-case identifier, optionally module-qualified (@mod:name@, no spaces).
+-- Lower-case identifier, optionally qualified by a namespace (@dcg.number@,
+-- no spaces). A full stop followed by a space or a line end ends the clause.
+-- The 2.x form @mod:name@ is reported with the new spelling.
 pAtomIdent :: Parser String
 pAtomIdent = lexeme $ do
   c <- lowerChar
   cs <- identChars
   let name = c : cs
   qual <- optional $ try $ do
-    char ':'
-    notFollowedBy (char ':')
+    char '.'
     c' <- lowerChar
     cs' <- identChars
     return (c' : cs')
-  return $ maybe name (\q -> name ++ ":" ++ q) qual
+  -- The linker reports the 2.x spelling with the new one.
+  old <- if qual == Nothing
+    then optional $ try $ do
+      char ':'
+      notFollowedBy (char ':')
+      c' <- lowerChar
+      cs' <- identChars
+      return (c' : cs')
+    else pure Nothing
+  return $ case (qual, old) of
+    (Nothing, Just q) -> name ++ ":" ++ q
+    _ -> maybe name (\q -> name ++ "." ++ q) qual
 
 -- Plain identifier without module qualification (used in declarations).
 pPlainIdent :: Parser String

@@ -14,7 +14,7 @@ import Infera.Error (showPredKey)
 import Infera.Arith (arithOps, evalArithSafe)
 import Infera.Effects (effectKeys, effectViolations)
 import Infera.Infer (builtinDet)
-import Infera.Module (hasOldExtension, loadLocatedFile, loadLocatedWithSources, oldExtensionMessage)
+import Infera.Module (builtinClash, hasOldExtension, loadLocatedFile, loadLocatedWithSources, oldExtensionMessage)
 import Infera.Infer (inferProgram, groundDependencies)
 import Infera.Program
 import Infera.Stratification (negativeCycles)
@@ -209,17 +209,13 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
                  | (FlagTable `elem` flags && FlagNoTable `elem` flags)
                     || (FlagIndex `elem` flags && FlagNoIndex `elem` flags)]
       _ -> []
-    -- Builtins are matched before user clauses, so clauses for a builtin's
-    -- name and arity never run. Reported once, on the first such clause head.
+    -- Builtins are matched before user clauses, so a program may not define
+    -- one: reported once, on the first such clause head (see 'builtinClash').
     shadowedBuiltin item cl = case clauseKey cl of
-      Just key@(name, arity)
-        | isBuiltin key, Map.lookup key firstClauseSpans == Just (locatedSpan item) ->
-            [Diagnostic (fromMaybe (locatedSpan item) (locatedHeadSpan item)) Warning "shadowed-builtin"
-              ("clauses for " ++ showPredKey key ++ " never run: " ++ showPredKey key
-                ++ " is a builtin and calls always go to the builtin; "
-                ++ (if locatedIsDCG item
-                      then "a DCG rule adds two arguments, so rename the nonterminal (for example my_" ++ name ++ ")"
-                      else "rename the predicate (for example " ++ showPredKey ("my_" ++ name, arity) ++ ")"))]
+      Just key
+        | Map.lookup key firstClauseSpans == Just (locatedSpan item),
+          Left (sp, message) <- builtinClash [item] ->
+            [Diagnostic sp Error "builtin-redefined" message]
       _ -> []
     -- Ground arithmetic is evaluated in the argument positions a predicate
     -- expects a number ('evalArgPositions'), so a head pattern on an

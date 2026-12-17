@@ -69,15 +69,15 @@ def library(t):
     t.pure('p K K.\np K (box K).', 'bagof T (p K T) [A,box B], A == B, Result = yes', 'yes')
     t.pure('','aggregate_all count (between 1 8 _) Result','8')
     t.pure('','keysort [pair b 0,pair a 1,pair a 2] Result','[pair a 1, pair a 2, pair b 0]')
-    assoc='<- import "std/assoc".\n'
+    assoc='<- import "std/assoc".\nlist_to_assoc <- alias assoc.list_to_assoc.\n'
     for _ in range(20):
         pairs=[(rng.randrange(10),rng.randrange(50)) for _ in range(20)]
         src='['+','.join(f'pair {k} {v}' for k,v in pairs)+']'
         want='['+', '.join(f'pair {k} {v}' for k,v in sorted(dict(pairs).items()))+']'
-        t.pure(assoc,f'list_to_assoc {src} A, assoc_to_list A Result',want)
-    t.pure('<- import "std/str".','split "a::b::" "::" Result','["a", "b", ""]')
-    t.pure('<- import "std/str".','join ["a","b","c"] "," Result','"a,b,c"')
-    t.pure('<- import "std/str".','trim " \t abc \n" Result','"abc"')
+        t.pure(assoc,f'list_to_assoc {src} A, assoc.assoc_to_list A Result',want)
+    t.pure('<- import "std/str".','str.split "a::b::" "::" Result','["a", "b", ""]')
+    t.pure('<- import "std/str".','str.join ["a","b","c"] "," Result','"a,b,c"')
+    t.pure('<- import "std/str".','str.trim " \t abc \n" Result','"abc"')
     t.n+=1
     shown=subprocess.run([str(t.binary),'repl'],input=':sig seq\n:sig str_concat\n:sig copy_term_nat\n:quit\n',text=True,capture_output=True,cwd=t.dir,env=t.env)
     require(all(name+' :' in shown.stdout for name in ['seq','str_concat','copy_term_nat']),shown)
@@ -90,12 +90,12 @@ def attributes(t):
     # A dynamically constructed name must still trigger the safe interpreter
     # fallback even if no hook or attribute builtin was spelled in the source.
     t.pure('', 'str_concat "put_" "attr" S, str_atom S F, call F X missing_module yes, Result = yes', 'yes')
-    src='<- import "std/coroutine".\n'
+    src='<- import "std/coroutine".\nfreeze <- alias coroutine.freeze.\ndif <- alias coroutine.dif.\nwhen <- alias coroutine.when.\n'
     t.pure(src,'freeze X (is Y 7), X = ready, Result = [X,Y]','[ready, 7]')
     t.pure(src,'findall [X,Y] (dif X Y, member X [0,1], member Y [0,1]) Result','[[0, 1], [1, 0]]')
     t.pure(src,'when (ground (pair X Y)) (is Z 7), X = a, Y = b, Result = Z','7')
     t.pure(src,'freeze X (is Y 1), (X = a, fail ; X = b), Result = [X,Y]','[b, 1]')
-    demo=src+'demo:attr_unify_hook V Other <- (var Other -> put_attr Other demo V ; V = Other).\n'
+    demo=src+'demo.attr_unify_hook V Other <- (var Other -> put_attr Other demo V ; V = Other).\n'
     t.pure(demo,'put_attr X demo a, copy_term (box X X) (box Y Y), get_attr Y demo a, Y = a, var X, Result = yes','yes')
     t.pure(demo,'put_attr X demo a, copy_term_nat X Y, not (get_attr Y demo _), Result = yes','yes')
     t.pure(demo,'put_attr X demo a, (del_attr X demo, fail ; get_attr X demo a), Result = yes','yes')
@@ -154,7 +154,7 @@ def effects(t):
         p=subprocess.run([str(t.binary),'run',str(ROOT/'examples'/(name+'.infera'))],input=stdin,text=True,capture_output=True,cwd=t.dir,env=t.env,timeout=10)
         require(p.returncode==0 and p.stdout==stdout and p.stderr==stderr,p)
     # Pure random state is reproducible.
-    t.pure('<- import "std/os".','random 1 S Result','1015568748')
+    t.pure('<- import "std/os".','os.random 1 S Result','1015568748')
 
 
 def network(t):

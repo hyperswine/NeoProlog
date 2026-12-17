@@ -13,6 +13,9 @@ more_members : unsafe.
 value : unsafe.
 
 <- import "std/dcg".
+eos <- alias dcg.eos.
+number <- alias dcg.number.
+whites <- alias dcg.whites.
 # JSON values: null, true, false, num N, str S, array Vs, object Pairs.
 json V -> whites, value V, whites, eos.
 value null -> "null".

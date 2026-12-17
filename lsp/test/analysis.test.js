@@ -69,8 +69,8 @@ test('declarations are extracted for hovers and highlighting', () => {
   assert.equal(a.declWordKinds.get('0:17'), 'mode')
 })
 
-test('mod:pred is a qualified call, not a declaration', () => {
-  const a = analyzeDocument('<- import "facts#abc".\nmain R <- facts:factorial 4 R.')
+test('mod.pred is a qualified call, not a declaration or a clause end', () => {
+  const a = analyzeDocument('<- import "./lib/facts".\nmain R <- facts.factorial 4 R.')
   assert.equal(a.imports.length, 1)
   assert.equal(a.imports[0].alias, 'facts')
   assert.equal(a.qualifiedRefs.get('facts')[0].pred, 'factorial')

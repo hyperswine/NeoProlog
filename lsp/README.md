@@ -14,10 +14,10 @@ Language support for [Infera v2](https://github.com/hyperswine/infera)
   `#>`, `#<=`, `#>=`) describe integer constraints and propagation with examples;
   hover anywhere on the operator.
 - Go to definition / find references / document symbols, including
-  `mod:pred` calls resolved through `neoprolog.conf`. Go to definition jumps to
+  `shapes.area` calls into imported files. Go to definition jumps to
   the first clause of the called arity (or to the declaration when there are no
   clauses) and marks that predicate's clauses until the cursor moves.
-- Completion: local predicates, module aliases (`mod:` completes the
+- Completion: local predicates, namespaces (`shapes.` completes the
   module's predicates), built-ins, and declaration keywords, sorts and modes
   inside `name : ...` declarations.
 - Compiler-owned diagnostics: undefined predicates, call arities, declaration
@@ -33,7 +33,7 @@ Language support for [Infera v2](https://github.com/hyperswine/infera)
 - Dependency-aware checks: edits schedule only the changed document and its
   transitive importers. Repeated saves, identical content updates and unchanged
   watcher notifications reuse diagnostics. Cache identity includes source and
-  dependency contents, the module configuration and compiler identity. Only
+  dependency contents and compiler identity. Only
   relevant unsaved imports are sent as snapshots; changing hint visibility
   refilters cached diagnostics without rerunning the compiler.
 - Compiler performance suggestions use informational diagnostics, with the
@@ -91,19 +91,10 @@ ordinary warnings and performance hints can still appear. In a DCG, `nl`
 describes a newline in the character list and is pure. Outside a DCG, `nl`
 prints a newline and a calling predicate needs an `unsafe` declaration.
 
-Module navigation and compiler checks select the nearest ancestor's
-`neoprolog.conf` or `infera.conf`, in that order within each directory; they
-fall back to the compiler's `~/nprolog` configurations. Relative module paths
-use the same working directory as the checker. An unrelated workspace folder
-cannot override a document's nearer configuration.
-
-The repository's `infera.conf` registers the exact key used by
-`examples/facts2.infera`, with a relative path to `examples/facts.infera`.
-If a local `neoprolog.conf` exists, it takes precedence and must include that
-mapping. A nearer map such as `examples/neoprolog.conf` also shadows the root
-map. A missing registration key remains an import error. For other modules,
-run `infera reg <file>` and use the printed key in the import; moving the file
-can change this key.
+Module navigation and compiler checks resolve an import such as
+`<- import "./lib/shapes".` relative to the importing file, as the compiler
+does: `shapes.infera` next to it in `lib/`, or `shapes.nprolog`. Standard
+modules (`std/dcg`) have no file to open. There is no configuration file.
 
 ## Develop
 

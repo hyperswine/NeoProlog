@@ -202,25 +202,25 @@ prop_native_assoc_fallbacks :: Property
 prop_native_assoc_fallbacks = unit $ do
   let source = "<- import \"std/assoc\"."
   program <- evalEither (loadProgramText source)
-  forM_ ["list_to_assoc [pair 3 a,pair 2 b,pair 1 c] T?",
-         "list_to_assoc [pair 1 a,pair 2 b,pair 3 c] T?",
-         "list_to_assoc [pair 3 a,pair 1 b,pair 2 c] T?",
-         "list_to_assoc [pair 1 a,pair 3 b,pair 2 c] T?",
-         "list_to_assoc [pair 1 X,pair 2 Y,pair 1 Z] T, get_assoc 1 T V, V = alive?",
-         "list_to_assoc [pair a X,pair b Y] T, get_assoc a T V, V = X?",
-         "get_assoc 7 (node 7 X odd empty empty) V, V = X?",
-         "put_assoc 7 (node 7 old odd empty empty) new R?",
-         "put_assoc 2 (node 1 a 1 empty bogus) b R?",
-         "get_assoc 2 empty V?",
-         "list_to_assoc [pair 1 a,pair 2 b] T, put_assoc 1 T c U, assoc_to_list T Old, assoc_to_list U New?",
+  forM_ ["assoc.list_to_assoc [pair 3 a,pair 2 b,pair 1 c] T?",
+         "assoc.list_to_assoc [pair 1 a,pair 2 b,pair 3 c] T?",
+         "assoc.list_to_assoc [pair 3 a,pair 1 b,pair 2 c] T?",
+         "assoc.list_to_assoc [pair 1 a,pair 3 b,pair 2 c] T?",
+         "assoc.list_to_assoc [pair 1 X,pair 2 Y,pair 1 Z] T, assoc.get_assoc 1 T V, V = alive?",
+         "assoc.list_to_assoc [pair a X,pair b Y] T, assoc.get_assoc a T V, V = X?",
+         "assoc.get_assoc 7 (node 7 X odd empty empty) V, V = X?",
+         "assoc.put_assoc 7 (node 7 old odd empty empty) new R?",
+         "assoc.put_assoc 2 (node 1 a 1 empty bogus) b R?",
+         "assoc.get_assoc 2 empty V?",
+         "assoc.list_to_assoc [pair 1 a,pair 2 b] T, assoc.put_assoc 1 T c U, assoc.assoc_to_list T Old, assoc.assoc_to_list U New?",
          "msort [-1152921504606846976,1152921504606846975,0,-1,0] S?",
          "sort [1152921504606846976,1.0,1,-2,z,'a'] S?"] $ \text -> do
     query <- evalEither (parseQuery text)
     forM_ [1,16,Store.initialCollectLimit] $ \limit -> do
       actual <- evalIO (direct limit program query)
       observed query actual === observed query (Reference.solveQuery program query)
-  changed <- evalEither (loadProgramText (source ++ "std_assoc_balance _ _ _ _ custom."))
-  query <- evalEither (parseQuery "list_to_assoc [pair 1 a,pair 2 b] T?")
+  changed <- evalEither (loadProgramText (source ++ "\nstd_assoc_balance _ _ _ _ custom."))
+  query <- evalEither (parseQuery "assoc.list_to_assoc [pair 1 a,pair 2 b] T?")
   actual <- evalIO (direct 1 changed query)
   observed query actual === observed query (Reference.solveQuery changed query)
 

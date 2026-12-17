@@ -1,4 +1,7 @@
 <- import "std/io".
+<- import "std/dcg".
+events <- alias io.events.
+note <- alias dcg.note.
 # note is a pure writer grammar. Only main prints the resulting event list.
 main : io.
 main _ -> { phrase (analyse [1,2,3] Sum) Events }, say (fmt "sum: ~d\n" [Sum]), say_to stderr (events Events).

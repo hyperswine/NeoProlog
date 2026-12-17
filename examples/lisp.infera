@@ -23,6 +23,10 @@ sexpr : unsafe.
 step : unsafe.
 
 <- import "std/dcg".
+eos <- alias dcg.eos.
+integer <- alias dcg.integer.
+string_without <- alias dcg.string_without.
+whites <- alias dcg.whites.
 # A small Scheme: integers, symbols, quote, if, lambda (closures), let,
 # define, and the primitives plus, times, minus, lt and eq (lt and eq answer
 # 1 or 0; if treats 0 as false). One S-expression per line; define adds to

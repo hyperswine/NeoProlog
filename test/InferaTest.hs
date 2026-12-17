@@ -339,12 +339,12 @@ prop_attributes_boundaries = unit $ do
   let source = unlines
         [ "<- import \"std/coroutine\".",
           "head a b.",
-          "ready:attr_unify_hook Expected Other <- Expected = b, Other = a.",
+          "ready.attr_unify_hook Expected Other <- Expected = b, Other = a.",
           "p : table.", "p a.", "p b." ]
   assertAnswers source "put_attr X ready Y, head X Y?" ["X = a, Y = b"]
-  assertAnswers source "findall [X,Y] (freeze X (is Y 1), p X) Answers?" ["Answers = [[a, 1], [b, 1]]"]
+  assertAnswers source "findall [X,Y] (coroutine.freeze X (is Y 1), p X) Answers?" ["Answers = [[a, 1], [b, 1]]"]
   prog <- loadOrFail source
-  query <- either (\e -> annotate e >> failure) pure (parseQuery "freeze X (is Y 1), p X?")
+  query <- either (\e -> annotate e >> failure) pure (parseQuery "coroutine.freeze X (is Y 1), p X?")
   let stream = solveQuery prog query
       answers = [showAnswer (projectAnswer query st) | Found st <- stream]
   take 1 answers === ["X = a, Y = 1"]
@@ -703,7 +703,7 @@ prop_read_file = unit $ do
             "> total T?"
           ]
   evalIO (writeFile dataPath "3\n4\n5\n")
-  res <- evalIO (loadSource Map.empty prog)
+  res <- evalIO (loadSource prog)
   case res of
     Left err -> annotate err >> failure
     Right (p, [q]) -> map showAnswer (summaryAnswers (solveAll p q)) === ["T = 12"]
@@ -918,7 +918,7 @@ prop_breadboard_optimization = unit $ do
           "accept Circuit Result <- comps Circuit Cs, nets Cs Ns, best Cs Ns W P C, Result = result W P C.",
           "reference Circuit Result <- comps Circuit Cs, nets Cs Ns, best_exhaustive Cs Ns W P C, Result = result W P C."
         ]
-  loaded <- evalIO (loadSource Map.empty (source ++ "\n" ++ oracle))
+  loaded <- evalIO (loadSource (source ++ "\n" ++ oracle))
   prog <- case loaded of
     Left err -> annotate err >> failure
     Right (p, _) -> pure p
@@ -949,25 +949,27 @@ prop_breadboard_optimization = unit $ do
 prop_modules_import_and_qualify :: Property
 prop_modules_import_and_qualify = unit $ do
   tmp <- evalIO getTemporaryDirectory
-  let modPath = tmp </> "infera_test_mod.infera"
-      modSrc = unlines ["twice : det (int: <=) (int: =>).", "twice X Y <- Y is X * 2.", "helper 1."]
-      conf = Map.fromList [("mymod#abc", modPath)]
+  let modPath = tmp </> "mymod.infera"
+      rootPath = tmp </> "infera_test_root.infera"
+      modSrc = unlines ["<- noprelude.", "twice : det (int: <=) (int: =>).", "twice X Y <- Y is X * 2.", "helper 1."]
   evalIO (writeFile modPath modSrc)
-  res <- evalIO (loadSource conf (unlines ["<- noprelude.", "<- import \"mymod#abc\".", "main R <- mymod:twice 21 R.", "> main R?"]))
+  evalIO (writeFile rootPath (unlines ["<- noprelude.", "<- import \"./mymod\".", "main R <- mymod.twice 21 R.", "> main R?"]))
+  res <- evalIO (loadFile rootPath)
   case res of
     Left err -> annotate err >> failure
     Right (prog, queries) -> do
       length queries === 1
-      map predKey (programPreds prog) === [("mymod:twice", 2), ("mymod:helper", 1), ("main", 1)]
+      map predKey (programPreds prog) === [("mymod.twice", 2), ("mymod.helper", 1), ("main", 1)]
       case queries of
         (q : _) -> map showAnswer (summaryAnswers (solveAll prog q)) === ["R = 42"]
         [] -> failure
       -- declarations travel with the module
-      tw <- predOrFail prog ("mymod:twice", 2)
+      tw <- predOrFail prog ("mymod.twice", 2)
       map sigDet (predDecls tw) === [Det]
-  bad <- evalIO (loadSource conf "<- import \"nope#1\".")
+  evalIO (writeFile rootPath "<- import \"./nope\".\n")
+  bad <- evalIO (loadFile rootPath)
   case bad of
-    Left err -> assert ("not found" `isInfixOf` err)
+    Left err -> assert ("cannot find" `isInfixOf` err)
     Right _ -> failure
 
 -- ---------------------------------------------------------------------------

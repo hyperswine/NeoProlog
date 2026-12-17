@@ -12,10 +12,9 @@ function fixture(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const file = path.join(root, 'main.infera')
   const lib = path.join(root, 'lib.infera'), leaf = path.join(root, 'leaf.infera')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test lib.infera\nleaf#test leaf.infera\n')
-  fs.writeFileSync(lib, '<- import "leaf#test".\nlib.\n')
+  fs.writeFileSync(lib, '<- import "./leaf".\nlib.\n')
   fs.writeFileSync(leaf, 'leaf.\n')
-  return { root, file, lib, leaf, source: '<- import "lib#test".\nmain.\n' }
+  return { root, file, lib, leaf, source: '<- import "./lib".\nmain.\n' }
 }
 
 test('checker inputs follow transitive imports and exclude unrelated buffers', t => {
@@ -28,7 +27,7 @@ test('checker inputs follow transitive imports and exclude unrelated buffers', t
   assert.notEqual(checkerInputs(file, source, []).signature, inputs.signature)
 })
 
-test('input signatures use contents and track missing dependencies and configuration', t => {
+test('input signatures use contents and track missing dependencies', t => {
   const { file, leaf, source, root } = fixture(t)
   const original = checkerInputs(file, source, []).signature
   fs.utimesSync(leaf, new Date(), new Date(Date.now() + 10000))
@@ -40,18 +39,14 @@ test('input signatures use contents and track missing dependencies and configura
   assert.ok(missing.dependencies.has(leaf))
   fs.writeFileSync(leaf, 'leaf.\n')
   assert.equal(checkerInputs(file, source, []).signature, original)
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test leaf.infera\n')
-  assert.notEqual(checkerInputs(file, source, []).signature, original)
 })
 
-test('cyclic imports terminate and keep the root configuration for nested imports', t => {
-  const { file, root, source } = fixture(t)
+test('cyclic imports terminate and nested imports are relative to their own file', t => {
+  const { file, root } = fixture(t)
   const nested = path.join(root, 'nested'); fs.mkdirSync(nested)
   const lib = path.join(nested, 'lib.infera')
-  fs.writeFileSync(path.join(root, 'neoprolog.conf'), 'lib#test nested/lib.infera\nleaf#test main.infera\n')
-  fs.writeFileSync(path.join(nested, 'neoprolog.conf'), 'leaf#test wrong.infera\n')
-  fs.writeFileSync(lib, '<- import "leaf#test".\nlib.\n')
-  const inputs = checkerInputs(file, source, [])
+  fs.writeFileSync(lib, '<- import "../main".\nlib.\n')
+  const inputs = checkerInputs(file, '<- import "./nested/lib".\nmain.\n', [])
   assert.deepEqual(inputs.dependencies, new Set([file, lib]))
   assert.equal(inputs.cwd, root)
 })

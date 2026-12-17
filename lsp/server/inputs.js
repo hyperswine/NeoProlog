@@ -5,7 +5,7 @@ const path = require('path')
 const { createHash } = require('crypto')
 const { analyzeDocument } = require('./analysis')
 const { canonicalFile } = require('./checker')
-const { findModuleContext, parseConf } = require('./modules')
+const { resolveImport } = require('./modules')
 
 // Only source text determines imports. Repeated saves still fingerprint disk
 // inputs, but need not tokenize their unchanged contents again. Bound this
@@ -21,13 +21,11 @@ function importsOf(file, text) {
   return imports
 }
 
-// The compiler uses the root's module configuration for the entire import
-// expansion. Open buffers override disk by canonical identity, including
-// missing files and symlinked workspaces.
+// Imports are relative to the importing file. Open buffers override disk by
+// canonical identity, including missing files and symlinked workspaces.
 function checkerInputs(filePath, source, buffers) {
   const root = canonicalFile(filePath)
-  const context = findModuleContext(path.dirname(filePath))
-  const conf = context.confPath ? parseConf(context.confPath, context.cwd) : new Map()
+  const context = { cwd: path.dirname(filePath) }
   const open = new Map(buffers.map(buffer => [canonicalFile(buffer.path), buffer]))
   const sources = new Map(), snapshots = [], readErrors = new Map()
   const read = file => {
@@ -42,18 +40,13 @@ function checkerInputs(filePath, source, buffers) {
     if (key !== root && buffer) snapshots.push({ path: key, text })
     if (text === null) return
     for (const imported of importsOf(key, text)) {
-      // Symbol extraction deliberately does not parse language string
-      // escapes. Keep the dependency set conservative for escaped imports.
-      if (imported.modId.includes('\\')) {
-        for (const candidate of conf.values()) visit(candidate)
-      }
-      const dependency = conf.get(imported.modId)
+      const dependency = resolveImport(key, imported.modId)
       if (dependency) visit(dependency)
     }
   }
   visit(root, source)
   const signature = createHash('sha256').update(JSON.stringify([
-    root, context.cwd, context.confPath, context.confPath ? read(context.confPath) : null,
+    root,
     [...sources].sort(([a], [b]) => a.localeCompare(b)),
     [...readErrors].sort(([a], [b]) => a.localeCompare(b))
   ])).digest('hex')

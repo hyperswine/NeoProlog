@@ -469,8 +469,8 @@ prop_diagnostic_renaming = generated $ do
   ds <- diagnose <$> located (source name)
   map diagnosticCode ds === ["undefined-predicate"] ++ ["singleton-variable" | singleton && not hidden]
 
--- Clauses whose name and arity belong to a builtin never run: one warning per
--- predicate, placed on the first clause head. A renamed predicate is clean.
+-- A program cannot define a builtin: one error per predicate, placed on the
+-- first clause head. A renamed predicate is clean.
 prop_diagnostic_shadowed_builtin :: Property
 prop_diagnostic_shadowed_builtin = generated $ do
   (name, arity) <- forAll (Gen.element
@@ -481,8 +481,8 @@ prop_diagnostic_shadowed_builtin = generated $ do
   let predicate = if shadow then name else "my_" ++ name
       clause = predicate ++ concat (replicate arity " _") ++ "."
   ds <- diagnose <$> located (unlines (replicate (1 + extra) clause))
-  [diagnosticCode d | d <- ds, diagnosticSeverity d == Warning] === ["shadowed-builtin" | shadow]
-  case [d | d <- ds, diagnosticCode d == "shadowed-builtin"] of
+  [diagnosticCode d | d <- ds, diagnosticCode d == "builtin-redefined", diagnosticSeverity d == Error] === ["builtin-redefined" | shadow]
+  case [d | d <- ds, diagnosticCode d == "builtin-redefined"] of
     [d] -> do
       (spanLine (diagnosticSpan d), spanColumn (diagnosticSpan d)) === (1, 1)
       assert (showPredKey (name, arity) `isInfixOf` diagnosticMessage d)

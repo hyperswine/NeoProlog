@@ -75,12 +75,11 @@ diagnostics, errors and trace events go to stderr.
 
 `check` resolves imports and checks undefined predicates, call arities,
 declarations without matching clauses, and literal arguments that conflict
-with every declared signature. Singleton variables (`singleton-variable`),
-conflicting flags (`conflicting-flags`), unreachable clause heads
-(`head-sort-mismatch`) and clauses that shadow a builtin (`shadowed-builtin`)
-produce warnings. Builtins are matched before user clauses, so clauses for a
-builtin's name and arity such as a user-defined `is/2` or `findall/3` never
-run; the warning names the builtin and asks for a rename. Variables used once
+with every declared signature. Clauses for a builtin's name and arity, such
+as a user-defined `is/2` or `findall/3`, are an error (`builtin-redefined`)
+that asks for a rename. Singleton variables (`singleton-variable`),
+conflicting flags (`conflicting-flags`) and unreachable clause heads
+(`head-sort-mismatch`) produce warnings. Variables used once
 in an inline query are answer variables and are not reported as singletons.
 Errors exit 1; warnings alone exit 0. Informational performance suggestions
 also leave the exit status unchanged:
@@ -147,7 +146,7 @@ append [] L L.
 append [H | T] L [H | R] <- append T L R.      # clause
 greeting -> [hello], name.                     # DCG rule; { Goal } embeds a goal
 > append X Y [1, 2]?                           # inline query, run on load
-<- import "mymod#<sha1>".                      # directive
+<- import "std/dcg".                           # directive: dcg.number is now callable
 ```
 
 Terms: `atom`, `Var`, `_`, `42`, `1.5`, `'c'`, `"str"`, `f X (g Y)`, `[1, 2 | T]`,
@@ -480,32 +479,45 @@ cabal run bench:core-major --enable-optimization=2 -- --case example-job-shop --
 
 ## Modules
 
-```
-infera reg examples/mymod.infera   # → mymod#<sha1> in ./neoprolog.conf
-```
+Every file is a namespace. An import names a standard module or another file,
+relative to the importing file and without its extension; its predicates are
+then called with the namespace in front, joined by a full stop:
 
 ```prolog
-<- import "mymod#<sha1>".
-main <- mymod:greet "world".
+<- import "std/dcg".
+<- import "./lib/shapes".             # lib/shapes.infera next to this file
+<- import "./other/shapes" as other.  # choose the name when two would clash
+
+number <- alias dcg.number.           # write number for dcg.number in this file
+
+main <- shapes.area (rect 2 3) A, phrase (number N) "1.5", other.sides S.
 ```
 
-Imported clauses and declarations are prefixed with `mymod:`; a module's own
-imports are resolved recursively.
-
-The repository includes `infera.conf` so `examples/facts2.infera` can resolve
-its existing `facts#...` reference from a fresh checkout. Module IDs are exact
-keys in the selected configuration; imports do not guess a file from its name.
-`neoprolog.conf` takes precedence over `infera.conf`, and the files are not
-merged. If you maintain a local `neoprolog.conf`, copy the example mapping into
-it. A nearer map such as `examples/neoprolog.conf` also shadows the root map
-in the editor. `infera reg` generates a key from the absolute file path, so a newly
-registered or moved module can have a different key from an older example.
+- Everything a file defines can be called from a file that imports it. There
+  is no export list and no configuration file.
+- An alias is resolved when the file loads, covers every arity of the name and
+  applies only to the file that declares it. Defining the aliased name in the
+  same file is an error.
+- Inside a file, a bare name means, in order: that file's own predicate, one
+  of its aliases, a predicate of the prelude (`std/list`, `std/order`,
+  `std/aggregate`, unless the file says `<- noprelude.`), or a builtin. This
+  holds wherever the name is written, also as data: `maplist double Xs` finds
+  the `double` of the file it is written in.
+- So a library always calls its own definitions. A program that defines
+  `append` replaces the name in that program only; `dcg.number` still uses the
+  library's `append`. Write `list.append` to reach the library's.
+- Imports are not transitive: a file calls only the namespaces it imports.
+  Cycles are allowed, and each file loads once.
+- Inline queries of an imported file do not run.
+- Defining a builtin is an error (`builtin-redefined`).
+- A qualified head whose namespace the file does not import names itself,
+  which is how attribute hooks are written: `boolean.attr_unify_hook`.
 
 ## Editor support
 
 [lsp/](lsp) contains a VS Code extension with a language server: semantic
 highlighting, hover (built-ins, declared signatures), go to definition and
-references (including `mod:pred` through `neoprolog.conf`), completion,
+references (including `shapes.area` calls into imported files), completion,
 document symbols, and diagnostics (undefined predicates, arity mismatches,
 declaration problems, singleton variables and parser errors). All validation
 comes from the compiler through `infera check --json --stdin`; open, edited and
@@ -567,7 +579,8 @@ src/Infera/Engine.hs    chooses the engine for a query
 src/Infera/Core.hs      the core engine: entry points; the rest is in src/Infera/Core/
 src/Infera/Engine/Reference.hs reference engine, tracing and the shared result types
 src/Infera/Trace.hs     trace events and clause sources
-src/Infera/Module.hs    neoprolog.conf and imports
+src/Infera/Module.hs    loading files, imports by path
+src/Infera/Standard.hs  embedded std modules and the linker (namespaces, aliases)
 src/Infera/Repl.hs      interactive loop
 test/InferaTest.hs      hedgehog test suite
 test/CorrectnessTest.hs generated correctness tests with independent models

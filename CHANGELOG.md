@@ -22,6 +22,16 @@ Releases before 3.0 are described on
 | a query that failed or faulted in a file exited 0 | exit 1 (no answer) or 2 (no result) when a goal is given; see the table below |
 | errors, `false.` and depth messages mixed on stdout | answers and `false.` on stdout, everything else on stderr |
 | `.infera_history` in the current folder | `$XDG_STATE_HOME/infera/history` (`~/.local/state/infera/history`) |
+| `infera reg mymod.infera`, `neoprolog.conf`, `infera.conf` | nothing: delete the configuration files |
+| `<- import "mymod#3f2a...".` | `<- import "./mymod".`, the path relative to the importing file without the extension |
+| `mymod:greet X` | `mymod.greet X` (a full stop, no spaces) |
+| `<- import "std/str".` then `split S "," P` | `str.split S "," P`, or `split <- alias str.split.` once in the file |
+| `freeze`, `dif`, `when` after importing `std/coroutine` | `coroutine.freeze`, or an alias |
+| `boolean:attr_unify_hook` | `boolean.attr_unify_hook` |
+| a module's names reached through another import | import the module where it is used: imports are not transitive |
+| `<- noprelude.` in the main file disabled the prelude everywhere | it applies to its own file |
+| defining `append/3` replaced the library's `append` everywhere | it replaces the name in your file only; `list.append` reaches the library's |
+| clauses for a builtin warned (`shadowed-builtin`) and never ran | an error, `builtin-redefined`: rename the predicate |
 
 ### Changed
 
@@ -37,6 +47,20 @@ Releases before 3.0 are described on
   out of memory now exits 2 with one `Error:` line, where the runtime used to
   exit 251 and suggest `+RTS -M`.
 - **The banner** appears only in `repl`.
+- **Every file is a namespace.** `<- import "std/dcg".` and
+  `<- import "./lib/shapes".` make `dcg.number` and `shapes.area` callable;
+  `as NAME` renames, and two imports with one name are an error. Everything a
+  file defines is public, and imports are not transitive.
+- **Aliases**: `number <- alias dcg.number.` lets one file write `number`. It
+  is resolved when the file loads and covers every arity.
+- **The standard library stands on its own.** A bare name means the file's own
+  predicate, then an alias, then the prelude, then a builtin, wherever it is
+  written (also as data, as in `maplist double Xs`). A library therefore always
+  calls its own definitions, and its helpers never meet a program's names.
+- **Defining a builtin is an error** (`builtin-redefined`), where it was a
+  warning and the clauses never ran.
+- **Unknown directives are errors** again, as in 2.x before the standard
+  library was embedded.
 
 - **The repository is `hyperswine/infera`**, was `hyperswine/NeoProlog`. GitHub
   redirects links, clones and downloads. The documentation site does not
@@ -56,6 +80,8 @@ Releases before 3.0 are described on
 
 ### Removed
 
+- `infera reg`, `neoprolog.conf`, `infera.conf` and module IDs (`"name#hash"`).
+  Both forms are reported with the new spelling.
 - The older of the two fast engines, which only tracing still used. Traces now
   come from the reference engine. No program changes meaning.
 

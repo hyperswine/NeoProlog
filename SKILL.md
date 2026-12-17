@@ -4,7 +4,7 @@ description: >-
   Write, run, check, debug and extend Infera, the Prolog-inspired logic language
   implemented in Haskell (files `.infera`, formerly `.nprolog`,
   binary `infera`). Use when the user mentions Infera or NeoProlog, when a
-  `.infera` file or `infera.conf`/`neoprolog.conf` is present, or when changing
+  `.infera` file is present, or when changing
   the Infera parser, analyses, engine, JIT, CLP(Z) solver, standard modules or
   language server in this repository. Do NOT use for ISO Prolog, SWI-Prolog or
   Scryer programs (`.pl`, `:-` syntax), for Datalog engines other than Infera, or
@@ -138,6 +138,8 @@ Parsing and reporting with grammars, effects only in `main` (`infera run total.i
 
 ```prolog
 <- import "std/dcg".
+integer <- alias dcg.integer.
+eos <- alias dcg.eos.
 
 rows [] -> [].
 rows [row Name Score | Rs] -> name Cs, " ", integer Score, "\n",
@@ -184,20 +186,24 @@ Sockets/stdin examples: [wc](examples/wc.infera), [http_hello](examples/http_hel
 (only `wc` was run while writing this file).
 
 ## Standard modules
-`std/list`, `std/order`, `std/aggregate` load implicitly (the prelude); `<- noprelude.` disables them. Import the rest:
-`std/assoc str dcg io net os coroutine verify`. Names are unqualified and your own clauses replace a library predicate of the
-same name/arity.
+`std/list`, `std/order`, `std/aggregate` load implicitly (the prelude) and their names are bare; `<- noprelude.` disables
+them for that file. Import the rest: `std/assoc str dcg io net os coroutine verify`. An import makes a namespace, so call
+`str.split`, `assoc.get_assoc`, `coroutine.freeze`, or write `freeze <- alias coroutine.freeze.` once and then `freeze`. Your own
+`append` replaces the name in your file only; the library keeps calling its own, and `list.append` still reaches it.
 
 Argument orders that surprise: `foldl F List Acc Result` calls `F X Acc New`; `sort 0 gt List Sorted` (field 0 = whole term,
 `lt lte gt gte`); `split Text Sep Parts`; `put_assoc Key Map Value New`; pairs are `pair K V`; `aggregate_all count G N`,
 `aggregate_all (max X) G M`; `compare O X Y` gives `lt`/`eq`/`gt`. `maplist (plus 1) ...` is an error: `plus` is a functor,
-so name a predicate. Coroutines: `dif`, `freeze`, `when`. `std/verify`: `verify_all Domain Check R` gives `proved`, `refuted
+so name a predicate. Coroutines (`std/coroutine`): `dif`, `freeze`, `when`. `std/verify`: `verify_all Domain Check R` gives `proved`, `refuted
 X Why`, `empty_domain`.
 
 ## Modules
-`infera reg mymod.infera` prints `mymod#<sha1>` and records it in `./neoprolog.conf`. Use `<- import "mymod#<sha1>".` and
-call `mymod:greet X Y`. The key comes from the absolute path, so it changes when a file moves. `neoprolog.conf` shadows
-`infera.conf` (not merged).
+`<- import "./lib/shapes".` imports `lib/shapes.infera` relative to the importing file; call `shapes.area X Y`. `as NAME`
+renames (`<- import "./other/shapes" as other.`); two imports with one name are an error. Everything is public, imports are
+not transitive, and there is no configuration file or registration. `name <- alias ns.name.` is per file, resolved at load,
+for every arity. A bare name resolves in the file where it is written, also as data (`maplist double Xs`). Qualified names
+use a full stop with no spaces (`dcg.number`); the 2.x `mod:name` is an error. Defining a builtin is an error. Attribute hooks
+are qualified heads: `boolean.attr_unify_hook`.
 
 ## CLP(Z) notes
 `X in 1..9` (`inf`/`sup`), `#= #!= #< #> #<= #>=`, `all_different`, `reify (A #< B) T`, `label`, `labeling [min Cost] Vars`
@@ -212,8 +218,8 @@ call `mymod:greet X Y`. The key comes from the absolute path, so it changes when
   constraint variables through it. Constrained calls are never tabled.
 
 ## Other gotchas
-- Builtins win over user clauses. Defining `is/2`, `findall/3` and similar never runs (`shadowed-builtin` warning). Rename
-  the predicate.
+- Defining a builtin (`is/2`, `findall/3`, `nl` as a DCG rule, ...) is an error (`builtin-redefined`). Rename the predicate.
+  Operator names (`gt`, `plus`, `unify`, ...) are builtins too, because `X > Y` is `gt X Y`.
 - Inline queries print **every** answer. Wrap with `once`, and hide long bindings in a helper.
 - `information [...]` diagnostics (`perf-*`, `nonterminating-mode`) are advice, not errors.
 - Variables used once in clauses warn (`singleton-variable`); in queries they are answers.

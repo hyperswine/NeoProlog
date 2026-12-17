@@ -84,6 +84,8 @@ rloop K A R <- K > 0, numlist 1 1000 L, reverse L [X | _], A1 is A + X, K1 is K 
     "nth1": """nloop 0 _ A A.
 nloop K L A R <- K > 0, nth1 K L X, A1 is A + X, K1 is K - 1, nloop K1 L A1 R.""",
     "assoc": """<- import "std/assoc".
+get_assoc <- alias assoc.get_assoc.
+list_to_assoc <- alias assoc.list_to_assoc.
 pair_up [] [].
 pair_up [I | Is] [pair K I | Ps] <- K is (I * 7919) % 50021, pair_up Is Ps.
 look [] _ A A.

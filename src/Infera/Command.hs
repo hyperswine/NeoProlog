@@ -17,7 +17,7 @@ import Data.List (find, isPrefixOf, isSuffixOf)
 import Data.Version (showVersion)
 import Data.Word (Word64)
 import Infera.Diagnostic
-import Infera.Module (hasOldExtension, oldExtensionMessage, registerModule)
+import Infera.Module (hasOldExtension, oldExtensionMessage)
 import Infera.Repl (QueryOptions (..), runQueries, runRepl)
 import Infera.Runtime (runProgram)
 import Paths_infera (version)
@@ -216,9 +216,7 @@ main = do
     arg : rest
       | arg `elem` ["help", "--help", "-h"] -> help rest
       | arg == "--trace" -> usageError Nothing "--trace is now a command: infera trace FILE [GOAL]"
-      -- Modules registered by hash go in step 3 of the 3.0 plan; until then
-      -- reg keeps working, but is no longer listed.
-      | arg == "reg" -> register rest
+      | arg == "reg" -> usageError Nothing "reg is gone: import a file by its path, as <- import \"./mymod\"."
       | Just command <- find ((== arg) . commandName) commands ->
           case parseOptions command (arg == "run") rest of
             Left problem -> usageError (Just command) problem
@@ -297,12 +295,6 @@ warnOldExtension :: FilePath -> IO ()
 warnOldExtension file
   | hasOldExtension file = hPutStrLn stderr (file ++ ": warning: " ++ oldExtensionMessage)
   | otherwise = pure ()
-
-register :: [FilePath] -> IO ()
-register paths = do
-  when (null paths) $ usageError Nothing "reg needs a FILE"
-  mapM_ readableOrExit paths
-  mapM_ registerModule paths
 
 -- ─── CHECK ───────────────────────────────────────────────────────────────────
 

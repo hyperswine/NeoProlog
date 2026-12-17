@@ -1,4 +1,6 @@
 <- import "std/verify".
+verify_all <- alias verify.verify_all.
+verify_outcomes <- alias verify.verify_outcomes.
 # One relation, three uses: JSON text <-> a structured value.
 # Run: infera query examples/json_relation.infera
 #
@@ -31,6 +33,7 @@ j_value : unsafe.
 json : unsafe.
 
 <- import "std/dcg".
+eos <- alias dcg.eos.
 <- notable.
 
 json : semidet (any: <=>) (any: <=>).
