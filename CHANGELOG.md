@@ -1,7 +1,7 @@
 # Changelog for Infera
 
 Releases before 3.0 are described on
-[GitHub](https://github.com/hyperswine/NeoProlog/releases).
+[GitHub](https://github.com/hyperswine/infera/releases).
 
 ## 3.0.0 - unreleased
 
@@ -16,6 +16,9 @@ Releases before 3.0 are described on
 
 ### Changed
 
+- **The repository is `hyperswine/infera`**, was `hyperswine/NeoProlog`. GitHub
+  redirects links, clones and downloads. The documentation site does not
+  redirect: it is now at <https://hyperswine.github.io/infera/>.
 - **Licence: MIT**, was GPL-3.0-only.
 - **Source files end in `.infera`.** `infera check` reports `old-extension` once
   for each `.nprolog` file, and commands that run a file warn on stderr.

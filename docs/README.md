@@ -2,7 +2,7 @@
 
 | Start here | Contents |
 | --- | --- |
-| [Language and tooling reference](website/index.html) | Installation, syntax, declarations, builtins, constraints and editor support; also [published online](https://hyperswine.github.io/NeoProlog/) |
+| [Language and tooling reference](website/index.html) | Installation, syntax, declarations, builtins, constraints and editor support; also [published online](https://hyperswine.github.io/infera/) |
 | [Current engine](2026-10-17-ENGINE.md) | Default query execution, contracts, collection and compatibility boundaries |
 | [Performance](2026-10-15-PERFORMANCE.md) | Latest checked measurements and their scope |
 | [Next optimization priorities](2026-10-31-OPTIMIZATION-FOLLOWUP.md) | Open lifetime, allocation and performance-gate work with acceptance criteria |

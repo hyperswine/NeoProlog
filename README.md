@@ -29,7 +29,7 @@ not required. Examples and their module map are installed together under
 `$(brew --prefix)/share/infera`: run them from that directory, or copy it into
 a writable project. Your own module registrations and REPL history stay in
 your project directory. Release archives and the editor VSIX are also available
-from [GitHub releases](https://github.com/hyperswine/NeoProlog/releases).
+from [GitHub releases](https://github.com/hyperswine/infera/releases).
 
 To develop Infera itself from a checkout, use GHC and cabal-install (for example via
 [ghcup](https://www.haskell.org/ghcup/)):

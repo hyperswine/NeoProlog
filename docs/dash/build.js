@@ -31,7 +31,7 @@ const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
   <key>isJavaScriptEnabled</key><true/>
   <key>dashIndexFilePath</key><string>index.html</string>
   <key>DashDocSetFamily</key><string>dashtoc</string>
-  <key>DashDocSetFallbackURL</key><string>https://hyperswine.github.io/NeoProlog/</string>
+  <key>DashDocSetFallbackURL</key><string>https://hyperswine.github.io/infera/</string>
 </dict>
 </plist>
 `

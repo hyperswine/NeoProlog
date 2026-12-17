@@ -8,8 +8,8 @@ description:
     engine indexes and tables predicates by default, supports cut and
     if-then-else, a simple CLP(Z) solver, DCGs and a hash-addressed module
     system.
-homepage:           https://github.com/hyperswine/NeoProlog
-bug-reports:        https://github.com/hyperswine/NeoProlog/issues
+homepage:           https://github.com/hyperswine/infera
+bug-reports:        https://github.com/hyperswine/infera/issues
 license:            MIT
 license-file:       LICENSE
 author:             Jasen Qin
@@ -40,7 +40,7 @@ tested-with:        GHC == 9.8.2
 
 source-repository head
     type:     git
-    location: https://github.com/hyperswine/NeoProlog.git
+    location: https://github.com/hyperswine/infera.git
 
 common warnings
     ghc-options:

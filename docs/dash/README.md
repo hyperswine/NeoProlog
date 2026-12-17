@@ -18,7 +18,7 @@ Either open `dist/Infera.docset` (double-click, or *Dash → Preferences →
 Docsets → +*), or subscribe to the feed so updates arrive with releases:
 
 ```
-dash-feed://https%3A%2F%2Fraw.githubusercontent.com%2Fhyperswine%2FNeoProlog%2Fmain%2Fdocs%2Fdash%2FInfera.xml
+dash-feed://https%3A%2F%2Fraw.githubusercontent.com%2Fhyperswine%2Finfera%2Fmain%2Fdocs%2Fdash%2FInfera.xml
 ```
 
 The `Release` workflow builds the docset on every `v*` tag and attaches

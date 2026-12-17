@@ -12,7 +12,7 @@
   <button class="menu" aria-label="Toggle navigation" onclick="document.body.classList.toggle('nav-open')">☰</button>
   <a class="brand" href="index.html">Infera</a>
   <span class="version">v2.0.0</span>
-  <nav class="links"><a href="https://github.com/hyperswine/NeoProlog">GitHub</a><a href="https://github.com/hyperswine/NeoProlog/releases">Releases</a></nav>
+  <nav class="links"><a href="https://github.com/hyperswine/infera">GitHub</a><a href="https://github.com/hyperswine/infera/releases">Releases</a></nav>
 </header>
 <div class="layout">
   <aside class="sidebar"><nav>
@@ -31,17 +31,16 @@
   </nav></aside>
   <main class="content">
 <h1>Install</h1>
-<p class="lead">Infera is a single executable, <code>infera</code>. Install it with Homebrew on macOS or build it from source with cabal anywhere GHC runs.</p>
+<p class="lead">Infera is a single executable, <code>infera</code>. Install it with Homebrew on macOS or Linux, or build it from source with cabal anywhere GHC runs.</p>
 
-<h2 id="homebrew" data-dash="Guide:Install with Homebrew">Homebrew (macOS) <a class="anchor" href="#homebrew">#</a></h2>
-<pre><code>brew tap hyperswine/neoprolog https://github.com/hyperswine/NeoProlog
-brew install infera</code></pre>
-<p>The formula builds from source with Homebrew's GHC (about a minute) and installs the binary, the README and the examples under <code>$(brew --prefix)/share/infera</code>.</p>
+<h2 id="homebrew" data-dash="Guide:Install with Homebrew">Homebrew (macOS and Linux) <a class="anchor" href="#homebrew">#</a></h2>
+<pre><code>brew install hyperswine/tap/infera</code></pre>
+<p>The formula installs a prebuilt binary, the README and the examples under <code>$(brew --prefix)/share/infera</code>.</p>
 
 <h2 id="cabal" data-dash="Guide:Build from source">From source with cabal <a class="anchor" href="#cabal">#</a></h2>
 <p>You need GHC 9.8 or newer and cabal-install, for example via <a href="https://www.haskell.org/ghcup/">ghcup</a>.</p>
-<pre><code>git clone https://github.com/hyperswine/NeoProlog
-cd NeoProlog
+<pre><code>git clone https://github.com/hyperswine/infera
+cd infera
 cabal build
 cabal test
 cabal install        # puts `infera` into ~/.cabal/bin or ~/.local/bin</code></pre>
@@ -56,6 +55,6 @@ infera check examples/*.infera    # parse and analyse without running</code></pr
 <div class="pager"><a href="index.html">← Overview</a><a href="language.html">Language →</a></div>
   </main>
 </div>
-<footer>Infera v2.0.0 · MIT · <a href="https://github.com/hyperswine/NeoProlog">hyperswine/NeoProlog</a></footer>
+<footer>Infera v2.0.0 · MIT · <a href="https://github.com/hyperswine/infera">hyperswine/infera</a></footer>
 </body>
 </html>
