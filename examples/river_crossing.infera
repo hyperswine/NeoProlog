@@ -4,7 +4,7 @@
 # Run: infera query examples/river_crossing.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls shortest/1 outside its currently verified modes.
-report : unsafe.
+report : partial.
 
 <- notable.
 

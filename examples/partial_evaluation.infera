@@ -8,7 +8,7 @@
 <- notable.
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
-unfold : unsafe.
+unfold : unsafe partial.
 conj : unsafe.
 
 app [] L L.

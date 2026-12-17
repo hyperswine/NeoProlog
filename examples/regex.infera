@@ -8,21 +8,21 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls match/3 outside its currently verified modes.
-agree : unsafe.
+agree : partial.
 # Proof gap: calls member/2 outside its currently verified modes.
-closure : unsafe.
+closure : partial.
 # Proof gap: calls t/7 outside its currently verified modes.
-compile : unsafe.
+compile : partial.
 # No supported well-founded measure is inferred for every recursive call.
-match : unsafe.
+match : partial.
 # Proof gap: calls compile/2 outside its currently verified modes.
-nfa_match : unsafe.
+nfa_match : partial.
 # Proof gap: calls memberchk/2 outside its currently verified modes.
-run : unsafe.
+run : partial.
 # Proof gap: calls closure/3 outside its currently verified modes.
-step : unsafe.
+step : partial.
 # No supported well-founded measure is inferred for every recursive call.
-t : unsafe.
+t : partial.
 
 match empty -> [].
 match any -> [_].

@@ -30,6 +30,7 @@ module Infera.Program
     effectiveFlags,
     nameHasFlag,
     predIsUnsafe,
+    predIsPartial,
     predIsDynamic,
     dynamicNames,
     addFiles,
@@ -306,6 +307,11 @@ nameHasFlag prog name flag =
 -- assert/retract) and call other unsafe predicates.
 predIsUnsafe :: Program -> Pred -> Bool
 predIsUnsafe prog p = any (`elem` effectiveFlags prog p) [FlagUnsafe,FlagIo]
+
+-- | Recursion that is not proved total is acknowledged by @partial@; an @io@
+-- predicate is reactive and needs no acknowledgement.
+predIsPartial :: Program -> Pred -> Bool
+predIsPartial prog p = any (`elem` effectiveFlags prog p) [FlagPartial,FlagIo]
 
 -- | Dynamic predicates have no static clauses; their facts live in the
 -- solver state and are changed with assert/retract.

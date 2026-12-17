@@ -43,7 +43,7 @@ nat    : <span class="k">notable</span>.              # flags only: applies to e
 <tr><td id="determinism" data-dash="Guide:Determinism categories">Determinism</td><td><code>det</code> exactly one solution · <code>semidet</code> at most one · <code>multi</code> at least one · <code>nondet</code> any number (default)</td></tr>
 <tr><td id="sorts" data-dash="Guide:Sorts">Sort</td><td><code>int</code> <code>float</code> <code>num</code> <code>str</code> <code>char</code> <code>atom</code> <code>any</code>, <code>list &lt;sort&gt;</code> (nest with parentheses: <code>list (list int)</code>)</td></tr>
 <tr><td id="modes" data-dash="Guide:Modes">Mode</td><td><code>&lt;=</code> input: ground at call · <code>=&gt;</code> output: ground after the call · <code>&lt;=&gt;</code> no requirement (default)</td></tr>
-<tr><td id="flags" data-dash="Guide:Flags">Flags</td><td><code>table</code> <code>notable</code> <code>index</code> <code>noindex</code> <code>unsafe</code> <code>dynamic</code></td></tr>
+<tr><td id="flags" data-dash="Guide:Flags">Flags</td><td><code>table</code> <code>notable</code> <code>index</code> <code>noindex</code> <code>unsafe</code> <code>partial</code> <code>dynamic</code></td></tr>
 </table>
 <p>A bare sort in parentheses means <code>&lt;=&gt;</code>: <code>(int)</code> is <code>(int: &lt;=&gt;)</code>. A declaration with only flags and no argument specs applies to every arity of the name. Several declarations of the same predicate are <em>alternative modes</em>; the first one whose input arguments are ground in the call is used.</p>
 
@@ -57,6 +57,7 @@ nat    : <span class="k">notable</span>.              # flags only: applies to e
 <tr><td id="kw-table" data-dash="Keyword:table"><code>table</code> / <code>notable</code></td><td>Force tabling on or off for the predicate (see <a href="engine.html#tabling">tabling</a>).</td></tr>
 <tr><td id="kw-index" data-dash="Keyword:index"><code>index</code> / <code>noindex</code></td><td>Force argument indexing on or off.</td></tr>
 <tr><td id="kw-unsafe" data-dash="Keyword:unsafe"><code>unsafe</code></td><td>The predicate may perform effects (output, file reads, assert/retract, cut) and call other unsafe predicates. Without it those are load-time errors; inline queries are always allowed to.</td></tr>
+<tr><td id="kw-partial" data-dash="Keyword:partial"><code>partial</code></td><td>The predicate's recursion is not proved total: some calls may run forever. It silences <code>partial-recursion</code> and allows no effects.</td></tr>
 <tr><td id="kw-dynamic" data-dash="Keyword:dynamic"><code>dynamic</code></td><td>The predicate has no clauses; its facts are managed with <code>assert</code> and <code>retract</code> and are undone on backtracking.</td></tr>
 <tr><td id="sort-int" data-dash="Type:int"><code>int</code>, <code>float</code>, <code>num</code></td><td>Integers, floats, either.</td></tr>
 <tr><td id="sort-str" data-dash="Type:str"><code>str</code>, <code>char</code>, <code>atom</code></td><td>Strings, characters, atoms.</td></tr>

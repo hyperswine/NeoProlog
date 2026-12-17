@@ -9,9 +9,9 @@
 <- notable.
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
-explain : unsafe.
+explain : partial.
 holds : unsafe.
-prob : unsafe.
+prob : unsafe partial.
 
 fact 0.6 (edge a b).
 fact 0.3 (edge b c).

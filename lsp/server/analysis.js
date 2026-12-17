@@ -57,7 +57,8 @@ const BUILTIN_DOCS = {
   say: 'Effect grammar: print a text grammar to stdout, optionally returning a result.',
   say_to: 'Effect grammar: print a text grammar to a handle, optionally returning a result.',
   phrase_from: 'Effect grammar: parse a handle on demand, keeping unread input for the next operation.',
-  unsafe: 'Flag: acknowledges effects (write, emit, read_file, cut, assert/retract) or recursion not proven total. Callers need their own marker when effects or unproven recursion propagate.',
+  unsafe: 'Flag: acknowledges effects (cut, assert/retract, output). Callers need their own marker when effects propagate.',
+  partial: 'Flag: acknowledges recursion that is not proven total (it may run forever for some calls). Callers need their own marker when it propagates.',
   dynamic: 'Flag: the predicate has no clauses; its facts are added and removed with assert/retract.',
   notable: '`<- notable.` — tabling off by default.',
   index: '`<- index.` — argument indexing on (the default).',
@@ -121,7 +122,7 @@ const DECL_DOCS = {
 }
 
 const DET_WORDS = ['det', 'semidet', 'multi', 'nondet']
-const FLAG_WORDS = ['table', 'notable', 'index', 'noindex', 'unsafe', 'dynamic', 'io']
+const FLAG_WORDS = ['table', 'notable', 'index', 'noindex', 'unsafe', 'partial', 'dynamic', 'io']
 const SORT_WORDS = ['int', 'float', 'num', 'str', 'char', 'atom', 'any', 'list']
 const DIRECTIVES = new Set(['import', 'table', 'notable', 'index', 'noindex', 'noprelude'])
 

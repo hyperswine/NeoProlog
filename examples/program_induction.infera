@@ -11,9 +11,8 @@
 <- notable.
 
 # Explicit acknowledgements of partiality: induction is a search.
-prove : unsafe.
-learn : unsafe.
-symbols : unsafe.
+prove : partial.
+learn : unsafe partial.
 
 background (parent ann bob).
 background (parent bob cat).

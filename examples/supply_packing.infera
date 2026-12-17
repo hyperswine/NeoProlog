@@ -4,7 +4,7 @@
 # Run: infera query examples/supply_packing.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls best_pack/6 outside its currently verified modes.
-report : unsafe.
+report : partial.
 
 <- notable.
 

@@ -1,42 +1,42 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls split_cut/4 outside its currently verified modes.
-after_cut : unsafe.
+after_cut : partial.
 # Proof gap: calls blanks/2 outside its currently verified modes.
-args_text : unsafe.
+args_text : partial.
 # Proof gap: calls object_term/4 outside its currently verified modes.
-bind_vars : unsafe.
+bind_vars : partial.
 # Proof gap: calls term_text/3 outside its currently verified modes.
-clause_text : unsafe.
+clause_text : partial.
 # Proof gap: calls term_text/3 outside its currently verified modes.
-goal_text : unsafe.
+goal_text : partial.
 # Proof gap: calls goal_text/3 outside its currently verified modes.
-goals_text : unsafe.
+goals_text : partial.
 # Proof gap: calls solve/2 outside its currently verified modes.
-interpret : unsafe.
+interpret : partial.
 # Proof gap: calls blanks/2 outside its currently verified modes.
-more_args : unsafe.
+more_args : partial.
 # Proof gap: calls blanks/2 outside its currently verified modes.
-more_goals : unsafe.
+more_goals : partial.
 # Proof gap: calls object_term/4 outside its currently verified modes.
-object_goals : unsafe.
+object_goals : partial.
 # Proof gap: calls memberchk/2 outside its currently verified modes.
-object_term : unsafe.
+object_term : partial.
 # Proof gap: calls memberchk/2 outside its currently verified modes.
-object_terms : unsafe.
+object_terms : partial.
 # Proof gap: calls rules/3 outside its currently verified modes.
-program : unsafe.
+program : partial.
 # Proof gap: calls split_cut/4 outside its currently verified modes.
-prove : unsafe.
+prove : partial.
 # Proof gap: calls program/3 outside its currently verified modes.
-query : unsafe.
+query : partial.
 # Proof gap: calls clause_text/3 outside its currently verified modes.
-rules : unsafe.
+rules : partial.
 # Proof gap: calls split_cut/4 outside its currently verified modes.
-solve : unsafe.
+solve : partial.
 # Proof gap: calls blanks/2 outside its currently verified modes.
-term_text : unsafe.
+term_text : partial.
 # Proof gap: calls split_cut/4 outside its currently verified modes.
-try_rules : unsafe.
+try_rules : partial.
 
 <- import "std/dcg".
 blanks <- alias dcg.blanks.

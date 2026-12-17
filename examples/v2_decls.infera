@@ -17,7 +17,7 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # No supported well-founded measure is inferred for every recursive call.
-nat : unsafe.
+nat : partial.
 
 fact : det (int: <=) (int: =>).
 fact 0 1.

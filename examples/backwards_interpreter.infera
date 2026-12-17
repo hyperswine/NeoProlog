@@ -6,8 +6,8 @@
 <- notable.
 
 # Explicit acknowledgements of partiality: evaluation need not end.
-eval : unsafe.
-synthesise : unsafe.
+eval : partial.
+synthesise : partial.
 
 eval (num N) _ (num N).
 eval (var X) Env V <- member (bind X V) Env.
@@ -32,7 +32,7 @@ synthesise Expr Value Depth <- sized Expr Depth, eval Expr [] Value.
 
 # Programming by example: a function body that maps 7 to (7, 7) and 8 to
 # (8, 8). One example alone is satisfied by a constant; two are not.
-by_example : unsafe.
+by_example : partial.
 by_example (lam X Body) <- sized Body 2,
   eval (app (lam X Body) (num 7)) [] (pr (num 7) (num 7)),
   eval (app (lam X Body) (num 8)) [] (pr (num 8) (num 8)).

@@ -226,7 +226,7 @@ data ArgSpec = ArgSpec
   }
   deriving (Show, Eq, Ord)
 
-data Flag = FlagTable | FlagNoTable | FlagIndex | FlagNoIndex | FlagUnsafe | FlagDynamic | FlagIo
+data Flag = FlagTable | FlagNoTable | FlagIndex | FlagNoIndex | FlagUnsafe | FlagPartial | FlagDynamic | FlagIo
   deriving (Show, Eq, Ord)
 
 -- | A predicate declaration: @name : det flags (sort: mode) ...@
@@ -270,6 +270,7 @@ showFlag FlagNoTable = "notable"
 showFlag FlagIndex = "index"
 showFlag FlagNoIndex = "noindex"
 showFlag FlagUnsafe = "unsafe"
+showFlag FlagPartial = "partial"
 showFlag FlagDynamic = "dynamic"
 showFlag FlagIo = "io"
 
@@ -762,6 +763,7 @@ pDeclItem =
       DIFlag FlagIndex <$ keyword "index",
       DIFlag FlagNoIndex <$ keyword "noindex",
       DIFlag FlagUnsafe <$ keyword "unsafe",
+      DIFlag FlagPartial <$ keyword "partial",
       DIFlag FlagDynamic <$ keyword "dynamic",
       DIFlag FlagIo <$ keyword "io",
       DIArg <$> pArgSpec

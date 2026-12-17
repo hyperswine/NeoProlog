@@ -1,22 +1,22 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls std_coroutine_run/1 outside its currently verified modes.
-coroutine.attr_unify_hook : unsafe.
+coroutine.attr_unify_hook : partial.
 # Proof gap: calls std_coroutine_goals/2 outside its currently verified modes.
-coroutine.attribute_goals : unsafe.
+coroutine.attribute_goals : partial.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
-std_coroutine_dif : unsafe.
+std_coroutine_dif : partial.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
-freeze : unsafe.
+freeze : partial.
 # Proof gap: calls std_coroutine_has/2 outside its currently verified modes.
-std_coroutine_add : unsafe.
+std_coroutine_add : partial.
 # Invokes a run-time goal; its termination is not statically known.
-std_coroutine_resume : unsafe.
+std_coroutine_resume : partial.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
-std_coroutine_run : unsafe.
+std_coroutine_run : partial.
 # Proof gap: calls std_coroutine_add/2 outside its currently verified modes.
-std_coroutine_watch : unsafe.
+std_coroutine_watch : partial.
 # Proof gap: calls std_coroutine_resume/1 outside its currently verified modes.
-when : unsafe.
+when : partial.
 
 std_coroutine_has : notable.
 std_coroutine_add : notable.

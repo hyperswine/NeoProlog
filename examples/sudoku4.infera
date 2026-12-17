@@ -7,7 +7,7 @@
 # their relational modes; output-mode declarations would require ground cells.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls count_grids/3 outside its currently verified modes.
-grid_count : unsafe.
+grid_count : partial.
 
 <- notable.
 

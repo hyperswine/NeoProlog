@@ -33,6 +33,8 @@ Releases before 3.0 are described on
 | `labeling [min Cost] Vs` | `minimize Cost (label Vs)`: the same branch and bound |
 | `memberchk X L` | `once (member X L)` |
 | `dif A B` | `A != B`; with `std/coroutine` loaded it suspends as `dif` did |
+| `p : unsafe.` for recursion not proved total | `p : partial.`; `unsafe` is for cut, dynamic facts and output |
+| converting by hand | `python3 scripts/convert-to-3.py PATH...` does the mechanical parts |
 | `boolean:attr_unify_hook` | `boolean.attr_unify_hook` |
 | a module's names reached through another import | import the module where it is used: imports are not transitive |
 | `<- noprelude.` in the main file disabled the prelude everywhere | it applies to its own file |
@@ -53,6 +55,9 @@ Releases before 3.0 are described on
   out of memory now exits 2 with one `Error:` line, where the runtime used to
   exit 251 and suggest `+RTS -M`.
 - **The banner** appears only in `repl`.
+- **`partial`** acknowledges recursion that is not proved total, which `unsafe`
+  used to cover. `unsafe` keeps cut, dynamic facts and output. Unnecessary
+  markers are reported as `unnecessary-unsafe` and `unnecessary-partial`.
 - **Every file is a namespace.** `<- import "std/dcg".` and
   `<- import "./lib/shapes".` make `dcg.number` and `shapes.area` callable;
   `as NAME` renames, and two imports with one name are an error. Everything a
@@ -83,6 +88,12 @@ Releases before 3.0 are described on
   - `!` as data stays `!`; it became an internal term such as `$cut -1`.
   - A goal held in a variable keeps its own cuts and conditions, as it already
     did in other programs.
+
+### Added
+
+- `scripts/convert-to-3.py` converts 2.x programs: extensions, imports and
+  qualified names, aliases for imported standard names, removed names, and
+  `unsafe` split into `partial` and `unsafe` as `infera check` reports them.
 
 ### Removed
 

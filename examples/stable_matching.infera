@@ -26,27 +26,27 @@
 # memoising their calls would only copy those lists into tables.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls apply/3 outside its currently verified modes.
-admit : unsafe.
+admit : partial.
 # Proof gap: calls select/3 outside its currently verified modes.
-apply : unsafe.
+apply : partial.
 # Proof gap: calls admit/1 outside its currently verified modes.
-electives : unsafe.
+electives : partial.
 # Proof gap: calls admit/1 outside its currently verified modes.
-fair_admission : unsafe.
+fair_admission : partial.
 # Proof gap: calls stable_pairing/1 outside its currently verified modes.
-follow_pessimal : unsafe.
+follow_pessimal : partial.
 # Proof gap: calls propose/5 outside its currently verified modes.
-gale_shapley : unsafe.
+gale_shapley : partial.
 # Proof gap: calls stable_pairing/1 outside its currently verified modes.
-lattice : unsafe.
+lattice : partial.
 # Proof gap: calls stable_pairing/1 outside its currently verified modes.
-lead_optimal : unsafe.
+lead_optimal : partial.
 # Proof gap: calls gale_shapley/3 outside its currently verified modes.
-proposals : unsafe.
+proposals : partial.
 # No supported well-founded measure is inferred for every recursive call.
-propose : unsafe.
+propose : partial.
 # Proof gap: calls reverse/2 outside its currently verified modes.
-stable_pairing : unsafe.
+stable_pairing : partial.
 
 <- notable.
 

@@ -281,12 +281,13 @@ may not call an effectful unsafe predicate; the program is rejected at load time
 an `unsafe-call` error naming the fix.  Inline queries (`> ...?`) are the
 entry points and may do anything.
 
-`unsafe` also acknowledges recursion the checker cannot prove total.
-`partial-recursion` is a warning and does not prevent loading; it propagates
-through calls without a proven terminating mode. A marker used only for
-partiality does not make callers effectful. `nonterminating-mode` is
-information at calls outside the verified ground/integer modes, and
-`unnecessary-unsafe` suggests removing redundant markers. The language server
+`partial` acknowledges recursion the checker cannot prove total
+(`collatz : partial.`); `unsafe` does not. `partial-recursion` is a warning
+and does not prevent loading; it propagates through calls without a proven
+terminating mode. `partial` does not make callers effectful, and an `io`
+predicate needs no `partial`. `nonterminating-mode` is information at calls
+outside the verified ground/integer modes, and `unnecessary-unsafe` and
+`unnecessary-partial` suggest removing redundant markers. The language server
 shows verdicts on hover and offers marker quick fixes. See
 [total recursion inference](docs/2026-11-16-TOTAL-RECURSION.md) for supported
 proofs and conservative limits.

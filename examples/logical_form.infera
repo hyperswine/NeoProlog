@@ -10,8 +10,7 @@
 <- notable.
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
-holds : unsafe.
-true_sentence : unsafe.
+true_sentence : partial.
 
 sentence S -> noun_phrase X P S, verb_phrase X P.
 

@@ -1,12 +1,12 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # May invoke an attribute hook whose termination is not statically known.
-boolean : unsafe.
+boolean : partial.
 # Proof gap: calls boolean/1 outside its currently verified modes.
-boolean.attr_unify_hook : unsafe.
+boolean.attr_unify_hook : partial.
 # Proof gap: calls boolean/1 outside its currently verified modes.
-sat : unsafe.
+sat : partial.
 # Proof gap: calls when/2 outside its currently verified modes.
-watch_clause : unsafe.
+watch_clause : partial.
 
 <- import "std/coroutine".
 when <- alias coroutine.when.

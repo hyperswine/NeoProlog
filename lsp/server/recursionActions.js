@@ -14,15 +14,17 @@ function recursionActions(uri, text, diagnostics) {
     if (d.relatedInformation?.length) continue // imported source needs its own document edit
 
     if (d.code === 'partial-recursion') {
-      const name = /add `([^`]+) : unsafe\.`/.exec(d.message)?.[1]
+      const name = /add `([^`]+) : partial\.`/.exec(d.message)?.[1]
       if (!name) continue
-      actions.push(action(`Mark ${name} unsafe`, d, start(0),
-        `# Recursion is not proven total; callers must acknowledge partiality.\n${name} : unsafe.\n`))
+      actions.push(action(`Mark ${name} partial`, d, start(0),
+        `# Recursion is not proven total.\n${name} : partial.\n`))
       if (/lower\/upper guard/.test(d.message)) {
         actions.push(action('Add a reminder to bound the integer recursion', d, start(0),
           '# TODO: add a lower or upper guard that bounds the recursive integer measure.\n'))
       }
-    } else if (d.code === 'unnecessary-unsafe') {
+    } else if (d.code === 'unnecessary-unsafe' || d.code === 'unnecessary-partial') {
+      const flag = d.code === 'unnecessary-unsafe' ? 'unsafe' : 'partial'
+      const word = new RegExp(`^${flag}\\b`)
       const line = d.range.start.line
       const source = lines[line] || ''
       // Edit only a complete, single-line declaration. Ignore tokens in
@@ -40,14 +42,14 @@ function recursionActions(uri, text, diagnostics) {
         } else if (ch === "'" || ch === '"') quote = ch
         else if (ch === '(' || ch === '[') depth++
         else if (ch === ')' || ch === ']') depth--
-        else if (depth === 0 && /^unsafe\b/.test(match[2].slice(i)) && (i === 0 || /\s/.test(match[2][i - 1]))) removable.push(i)
+        else if (depth === 0 && word.test(match[2].slice(i)) && (i === 0 || /\s/.test(match[2][i - 1]))) removable.push(i)
       }
       if (!removable.length) continue
       let body = match[2]
-      for (const offset of removable.reverse()) body = body.slice(0, offset) + body.slice(offset + 6)
+      for (const offset of removable.reverse()) body = body.slice(0, offset) + body.slice(offset + flag.length)
       body = body.trim()
       const replacement = body ? match[1] + body + match[3] : (match[3].includes('#') ? match[3].slice(match[3].indexOf('#')) : '')
-      actions.push(action('Remove unnecessary unsafe marker', d,
+      actions.push(action(`Remove unnecessary ${flag} marker`, d,
         { start: { line, character: 0 }, end: { line, character: source.length } }, replacement))
     }
   }

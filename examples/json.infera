@@ -1,16 +1,16 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls whites/2 outside its currently verified modes.
-elements : unsafe.
+elements : partial.
 # Proof gap: calls value/3 outside its currently verified modes.
-json : unsafe.
+json : partial.
 # Proof gap: calls whites/2 outside its currently verified modes.
-members : unsafe.
+members : partial.
 # Proof gap: calls whites/2 outside its currently verified modes.
-more_elements : unsafe.
+more_elements : partial.
 # Proof gap: calls whites/2 outside its currently verified modes.
-more_members : unsafe.
+more_members : partial.
 # Proof gap: calls whites/2 outside its currently verified modes.
-value : unsafe.
+value : partial.
 
 <- import "std/dcg".
 eos <- alias dcg.eos.

@@ -23,41 +23,41 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls feasible/5 outside its currently verified modes.
-best : unsafe.
+best : partial.
 # Proof gap: calls feasible_flex/6 outside its currently verified modes.
-best_flex : unsafe.
+best_flex : partial.
 # Proof gap: calls net_capacities/3 outside its currently verified modes.
-choose_jumpers : unsafe.
+choose_jumpers : partial.
 # Proof gap: calls multi_nets/3 outside its currently verified modes.
-feasible : unsafe.
+feasible : partial.
 # Proof gap: calls multi_nets/3 outside its currently verified modes.
-feasible_flex : unsafe.
+feasible_flex : partial.
 # Proof gap: calls net_pins/3 outside its currently verified modes.
-multi_nets : unsafe.
+multi_nets : partial.
 # Proof gap: calls net_pins/3 outside its currently verified modes.
-net_capacities : unsafe.
+net_capacities : partial.
 # Proof gap: calls join/3 outside its currently verified modes.
-net_lines : unsafe.
+net_lines : partial.
 # Proof gap: calls join/3 outside its currently verified modes.
-net_lines_flex : unsafe.
+net_lines_flex : partial.
 # Proof gap: calls length/2 outside its currently verified modes.
-net_pins : unsafe.
+net_pins : partial.
 # Proof gap: calls dedup/2 outside its currently verified modes.
-nets : unsafe.
+nets : partial.
 # Proof gap: calls dedup/2 outside its currently verified modes.
-nodes_of : unsafe.
+nodes_of : partial.
 # Proof gap: calls nets/2 outside its currently verified modes.
-placement_flex_constraints : unsafe.
+placement_flex_constraints : partial.
 # Proof gap: calls nets/2 outside its currently verified modes.
-report : unsafe.
+report : partial.
 # Proof gap: calls nets/2 outside its currently verified modes.
-report_flex : unsafe.
+report_flex : partial.
 # Proof gap: calls placement_flex_constraints/8 outside its currently verified modes.
-solve_flex : unsafe.
+solve_flex : partial.
 # Proof gap: calls placement_flex_constraints/8 outside its currently verified modes.
-solve_flex_min : unsafe.
+solve_flex_min : partial.
 # Proof gap: calls nodes_of/3 outside its currently verified modes.
-wire_lines : unsafe.
+wire_lines : partial.
 
 <- notable.
 

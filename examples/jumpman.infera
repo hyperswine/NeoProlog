@@ -23,17 +23,17 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls route/4 outside its currently verified modes.
-best : unsafe.
+best : partial.
 # Proof gap: calls rows/6 outside its currently verified modes.
-board : unsafe.
+board : partial.
 # Proof gap: calls board/4 outside its currently verified modes.
-play : unsafe.
+play : partial.
 # Proof gap: calls route/4 outside its currently verified modes.
-routes : unsafe.
+routes : partial.
 # Proof gap: calls board/4 outside its currently verified modes.
-run : unsafe.
+run : partial.
 # Proof gap: calls generate/3 outside its currently verified modes.
-show_level : unsafe.
+show_level : partial.
 
 <- notable.
 

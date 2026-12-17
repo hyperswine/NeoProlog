@@ -12,9 +12,9 @@ verify_outcomes <- alias verify.verify_outcomes.
 <- notable.
 # Proof gap: the termination checker cannot combine ROM/state modes with
 # the integer execution budget used by these finite verification searches.
-counterexample : unsafe.
-check : unsafe.
-proof_suite : unsafe.
+counterexample : partial.
+check : partial.
+proof_suite : partial.
 
 # Validators never instantiate an invalid or unknown output. Keep them
 # distinct from the finite generators used to quantify proof inputs.

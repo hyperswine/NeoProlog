@@ -12,7 +12,7 @@
 # Left recursion terminates under tabling.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # No supported well-founded measure is inferred for every recursive call.
-nat : unsafe.
+nat : partial.
 
 edge a b.
 edge b c.

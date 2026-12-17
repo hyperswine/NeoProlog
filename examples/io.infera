@@ -56,7 +56,7 @@ digits_rest [] -> [].
 
 best_so_far : dynamic.
 
-record : unsafe.
+record : unsafe partial.
 record Name Score <-
   (best_so_far _ Old -> (Score > Old -> retractall (best_so_far _ _), assert (best_so_far Name Score) ; true)
    ; assert (best_so_far Name Score)).

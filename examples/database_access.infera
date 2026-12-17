@@ -41,31 +41,31 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls unseen/4 outside its currently verified modes.
-bfs : unsafe.
+bfs : partial.
 # Proof gap: calls run/4 outside its currently verified modes.
-counterexample : unsafe.
+counterexample : partial.
 # Proof gap: calls reachable/2 outside its currently verified modes.
-deadlock : unsafe.
+deadlock : partial.
 # Proof gap: calls reachable/2 outside its currently verified modes.
-exclusion : unsafe.
+exclusion : partial.
 # Proof gap: calls overtaken/3 outside its currently verified modes.
-lasso : unsafe.
+lasso : partial.
 # Proof gap: calls passing/4 outside its currently verified modes.
-loop : unsafe.
+loop : partial.
 # Proof gap: calls reachable/2 outside its currently verified modes.
-overtaken : unsafe.
+overtaken : partial.
 # Proof gap: calls lasso/3 outside its currently verified modes.
-overtaking : unsafe.
+overtaking : partial.
 # Proof gap: calls next/4 outside its currently verified modes.
-reachable : unsafe.
+reachable : partial.
 # Proof gap: calls states/2 outside its currently verified modes.
-report : unsafe.
+report : partial.
 # Proof gap: calls bfs/5 outside its currently verified modes.
-run : unsafe.
+run : partial.
 # Proof gap: calls reachable/2 outside its currently verified modes.
-states : unsafe.
+states : partial.
 # Proof gap: calls reachable/2 outside its currently verified modes.
-updates : unsafe.
+updates : partial.
 
 start (s [r idle, r idle, w want 0, w want 0] (g 0 0 1 1 1)).
 

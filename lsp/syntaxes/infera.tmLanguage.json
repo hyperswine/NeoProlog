@@ -62,7 +62,7 @@
       },
       "patterns": [
         { "match": "\\b(det|semidet|multi|nondet)\\b", "name": "keyword.other.determinism.infera" },
-        { "match": "\\b(table|notable|index|noindex|unsafe|dynamic|io)\\b", "name": "keyword.other.flag.infera" },
+        { "match": "\\b(table|notable|index|noindex|unsafe|partial|dynamic|io)\\b", "name": "keyword.other.flag.infera" },
         { "match": "\\b(int|float|num|str|char|atom|any|list)\\b", "name": "support.type.infera" },
         { "match": "<=>|<=|=>", "name": "keyword.operator.mode.infera" },
         { "match": "_", "name": "support.type.infera" }

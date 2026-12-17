@@ -1,10 +1,10 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls assoc_to_keys/2 outside its currently verified modes.
-table_body : unsafe.
+table_body : partial.
 # Proof gap: calls table_body/2 outside its currently verified modes.
-table_fix : unsafe.
+table_fix : partial.
 # Proof gap: calls table_fix/2 outside its currently verified modes.
-table_solve : unsafe.
+table_solve : partial.
 
 <- import "std/assoc".
 assoc_to_keys <- alias assoc.assoc_to_keys.

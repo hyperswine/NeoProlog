@@ -166,10 +166,16 @@ prop_diagnostics = unit $ do
   let warnings = filter ((== "partial-recursion") . diagnosticCode) (diagnose items)
   length warnings === 2
   assert (all ((== Warning) . diagnosticSeverity) warnings)
-  marked <- evalEither (parseLocatedFile "recursion.infera" "loop : unsafe notable. loop X <- loop X.")
+  marked <- evalEither (parseLocatedFile "recursion.infera" "loop : partial notable. loop X <- loop X.")
   assert (null (filter ((== "partial-recursion") . diagnosticCode) (diagnose marked)))
   redundant <- evalEither (parseLocatedFile "recursion.infera" "p : unsafe. p a.")
   assert (any ((== "unnecessary-unsafe") . diagnosticCode) (diagnose redundant))
+  -- unsafe no longer acknowledges recursion; partial does not allow effects.
+  old <- evalEither (parseLocatedFile "recursion.infera" "loop : unsafe notable. loop X <- loop X.")
+  assert (any ((== "partial-recursion") . diagnosticCode) (diagnose old))
+  assert (any ((== "unnecessary-unsafe") . diagnosticCode) (diagnose old))
+  total <- evalEither (parseLocatedFile "recursion.infera" "p : partial. p [] . p [_ | T] <- p T.")
+  assert (any ((== "unnecessary-partial") . diagnosticCode) (diagnose total))
   modes <- evalEither (parseLocatedFile "recursion.infera"
     "app [] Y Y. app [X | Xs] Y [X | Zs] <- app Xs Y Zs. free <- app X Y Z. bound R <- app [a,b] [] R.")
   let hints=filter ((== "nonterminating-mode") . diagnosticCode) (diagnose modes)

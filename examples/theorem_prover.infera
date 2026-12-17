@@ -11,8 +11,8 @@
 <- notable.
 
 # Explicit acknowledgements of partiality: a search for a proof need not end.
-prove : unsafe.
-refute : unsafe.
+prove : unsafe partial.
+refute : unsafe partial.
 neg : unsafe.
 
 prove (and A B) Un Lits FV D <- !, prove A [B | Un] Lits FV D.

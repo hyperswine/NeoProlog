@@ -7,7 +7,7 @@
 # so one operation may start exactly when another finishes.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls job_shop/3 outside its currently verified modes.
-report : unsafe.
+report : partial.
 
 <- notable.
 

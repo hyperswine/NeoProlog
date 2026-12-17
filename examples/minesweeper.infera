@@ -15,25 +15,25 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls window_rows/4 outside its currently verified modes.
-apply_rules : unsafe.
+apply_rules : partial.
 # Proof gap: calls minefield_constraints/6 outside its currently verified modes.
-minefield : unsafe.
+minefield : partial.
 # Proof gap: calls apply_rules/3 outside its currently verified modes.
-minefield_constraints : unsafe.
+minefield_constraints : partial.
 # Proof gap: calls minefield_constraints/6 outside its currently verified modes.
-minefield_seed : unsafe.
+minefield_seed : partial.
 # Proof gap: calls minefield/5 outside its currently verified modes.
-mines : unsafe.
+mines : partial.
 # Proof gap: calls minefield/5 outside its currently verified modes.
-show_mines : unsafe.
+show_mines : partial.
 # Proof gap: calls minefield_seed/6 outside its currently verified modes.
-show_seeded : unsafe.
+show_seeded : partial.
 # Proof gap: calls tile_cols/5 outside its currently verified modes.
-tile_rows : unsafe.
+tile_rows : partial.
 # No supported well-founded measure is inferred for every recursive call.
-window_cols : unsafe.
+window_cols : partial.
 # Proof gap: calls window_cols/3 outside its currently verified modes.
-window_rows : unsafe.
+window_rows : partial.
 
 mines Width Height Bombs Max Grid <- minefield Width Height Bombs [window 2 2 Max] Grid.
 

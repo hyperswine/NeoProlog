@@ -4,23 +4,23 @@
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls bind_args/3 outside its currently verified modes.
-apply : unsafe.
+apply : partial.
 # Proof gap: calls bind_args/3 outside its currently verified modes.
-binding : unsafe.
+binding : partial.
 # Proof gap: calls eval_in/4 outside its currently verified modes.
-eval : unsafe.
+eval : partial.
 # Proof gap: calls bind_args/3 outside its currently verified modes.
-eval_in : unsafe.
+eval_in : partial.
 # Proof gap: calls integer/3 outside its currently verified modes.
-expr : unsafe.
+expr : partial.
 # Proof gap: calls integer/3 outside its currently verified modes.
-exprs : unsafe.
+exprs : partial.
 # Proof gap: calls sexpr/3 outside its currently verified modes.
-session : unsafe.
+session : partial.
 # Proof gap: calls expr/3 outside its currently verified modes.
-sexpr : unsafe.
+sexpr : partial.
 # Proof gap: calls eval_in/4 outside its currently verified modes.
-step : unsafe.
+step : partial.
 
 <- import "std/dcg".
 eos <- alias dcg.eos.

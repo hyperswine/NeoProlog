@@ -703,7 +703,7 @@ test('compiler recursion warnings offer applicable marker edits through the prot
     textDocument: { uri }, range: diagnostic.range, context: { diagnostics: [diagnostic] }
   })
   assert.ok(!response.error, JSON.stringify(response.error))
-  const edit = response.result.find(a => a.title === 'Mark loop unsafe').edit.changes[uri][0]
+  const edit = response.result.find(a => a.title === 'Mark loop partial').edit.changes[uri][0]
   assert.equal(edit.range.start.line, 0)
   const checked = spawnSync(process.env.INFERA_BIN, ['check', '--json', '--stdin', path.join(os.tmpdir(), 'recursion-fixed.infera')],
     { input: edit.newText + text, encoding: 'utf8' })

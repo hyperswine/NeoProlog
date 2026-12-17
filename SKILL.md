@@ -90,8 +90,8 @@ wrong sort gives `sort error`, a failing `det` gives `determinism error`.
    unbound arithmetic) are faults and cannot be caught: `(X is 1 / 0 -> a ; b)` is still an error. Expected problems are
    values: `ok H`, `err enoent`, `eof`.
 3. **Pure by default.** `write`, `nl`, `emit`, `read_file`, `assert`, `retract`, cut, and calls to effectful predicates need
-   `name : unsafe.` (error `unsafe-call`). Inline queries may do anything. `unsafe` also acknowledges recursion that cannot
-   be proved total (`partial-recursion` is only a warning).
+   `name : unsafe.` (error `unsafe-call`). Inline queries may do anything. Recursion that cannot be proved total is
+   acknowledged with `name : partial.` (`partial-recursion` is only a warning); `unsafe` no longer covers it.
 4. **Undefined predicates and arities are errors**, reported by `check`. `not (p 1)` with no `p/1` faults. Predicates need `p
    : dynamic.` to have no clauses.
 5. **Output belongs to an answer.** Text written on a branch that later fails is discarded: `p X, writeln X, fail` prints

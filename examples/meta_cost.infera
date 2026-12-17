@@ -2,11 +2,11 @@
 # budget is ordinary failure; there are no exceptions or mutable counters.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # No supported well-founded measure is inferred for every recursive call.
-cost : unsafe.
+cost : partial.
 # Proof gap: calls cost/3 outside its currently verified modes.
-measured : unsafe.
+measured : partial.
 # No supported well-founded measure is inferred for every recursive call.
-path : unsafe.
+path : partial.
 
 <- notable.
 

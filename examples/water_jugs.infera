@@ -4,9 +4,9 @@
 # Run: infera query examples/water_jugs.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls mc_walk/4 outside its currently verified modes.
-mc_plans : unsafe.
+mc_plans : partial.
 # Proof gap: calls mc_plans/1 outside its currently verified modes.
-report : unsafe.
+report : partial.
 
 <- notable.
 

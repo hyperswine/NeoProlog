@@ -3,11 +3,11 @@
 # conjunction and pure user predicates. Builtin leaves use call/N.
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # No supported well-founded measure is inferred for every recursive call.
-bounded : unsafe.
+bounded : partial.
 # No supported well-founded measure is inferred for every recursive call.
-path : unsafe.
+path : partial.
 # No supported well-founded measure is inferred for every recursive call.
-solve : unsafe.
+solve : partial.
 
 <- notable.
 

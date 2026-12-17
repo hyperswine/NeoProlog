@@ -1,12 +1,12 @@
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Invokes a run-time goal; its termination is not statically known.
-bagof : unsafe.
+bagof : partial.
 # Proof gap: calls std_agg_take/4 outside its currently verified modes.
-std_agg_groups : unsafe.
+std_agg_groups : partial.
 # Proof gap: calls std_agg_variant/2 outside its currently verified modes.
-std_agg_take : unsafe.
+std_agg_take : partial.
 # Proof gap: calls std_agg_number/3 outside its currently verified modes.
-std_agg_variant : unsafe.
+std_agg_variant : partial.
 
 aggregate_all : notable.
 bagof : notable.

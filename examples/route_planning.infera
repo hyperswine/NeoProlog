@@ -5,9 +5,9 @@
 # Run: infera query examples/route_planning.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # No supported well-founded measure is inferred for every recursive call.
-reachable : unsafe.
+reachable : partial.
 # Proof gap: calls best_route/5 outside its currently verified modes.
-report : unsafe.
+report : partial.
 
 <- notable.
 

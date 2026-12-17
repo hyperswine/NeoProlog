@@ -92,7 +92,7 @@ predicateFactsWith (Analysis prog found) items =
   ]
   where
     unsafeReason key verdict = case lookupPred key prog of
-      Just p | predIsUnsafe prog p -> intercalate " and "
+      Just p | predIsUnsafe prog p || predIsPartial prog p -> intercalate " and "
         (["effects" | Set.member key (effectfulPredicates prog)] ++ ["recursion not proven total" | Unproven _ <- [verdict]])
       _ -> ""
     firstClauses = Map.fromListWith (\_ first -> first)
@@ -167,10 +167,9 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
       _ -> recursiveLocation key
     recursionDiagnostics =
       [ Diagnostic (failureLocation key why) Warning "partial-recursion"
-          (showPredKey key ++ ": " ++ renderVerdict verdict ++ "; add `" ++ fst key ++ " : unsafe.` to acknowledge partial recursion")
+          (showPredKey key ++ ": " ++ renderVerdict verdict ++ "; add `" ++ fst key ++ " : partial.` to acknowledge partial recursion")
       | (key, verdict@(Unproven why)) <- Map.toList found,
-        Just p <- [lookupPred key inferred], not (predIsUnsafe inferred p),
-        FlagIo `notElem` effectiveFlags inferred p, visible (recursiveLocation key),
+        Just p <- [lookupPred key inferred], not (predIsPartial inferred p), visible (recursiveLocation key),
         all (\site -> siteCaller site /= key || maybe True (\target -> target `elem` defined || isBuiltin target || target == ("length",2)) (siteCallee site)) sites ]
       ++ [ Diagnostic (goalSpan item (siteGoal site)) Information "nonterminating-mode"
              ("This call is outside the proven modes of " ++ showPredKey key ++ ": " ++ siteReason site)
@@ -181,10 +180,15 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
                  else [i | i <- items, TLClause cl <- [locatedItem i], clauseKey cl == Just (siteCaller site)],
            item <- take 1 (drop (siteClause site - 1) clauses), visible (locatedSpan item) ]
       ++ [ Diagnostic (locatedSpan item) Information "unnecessary-unsafe"
-             (declName d ++ " : unsafe. is unnecessary: its calls are proven total and have no effects")
+             (declName d ++ " : unsafe. is unnecessary: it has no effects (cut, dynamic facts or output)")
          | item <- items, visible (locatedSpan item), TLDecl d <- [locatedItem item], FlagUnsafe `elem` declFlags d,
            let keys = [predKey p | p <- programPreds inferred, fst (predKey p) == declName d],
-           not (null keys), all (\k -> Set.notMember k (effectfulPredicates inferred) && case Map.lookup k found of
+           not (null keys), all (\k -> Set.notMember k (effectfulPredicates inferred)) keys ]
+      ++ [ Diagnostic (locatedSpan item) Information "unnecessary-partial"
+             (declName d ++ " : partial. is unnecessary: its recursion is proven total")
+         | item <- items, visible (locatedSpan item), TLDecl d <- [locatedItem item], FlagPartial `elem` declFlags d,
+           let keys = [predKey p | p <- programPreds inferred, fst (predKey p) == declName d],
+           not (null keys), all (\k -> case Map.lookup k found of
              Just NotRecursive -> True; Just (Total _) -> True; Just TotalByTable -> True; _ -> False) keys ]
     defined = [predKey p | p <- programPreds prog, not (IM.null (predClauses p))]
     firstClauseSpans = Map.fromListWith (\_ first -> first)
