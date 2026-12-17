@@ -34,6 +34,7 @@ problemBits problem = case problem of
   InstantiationError term -> InstantiationError (bits term)
   ExpectedInteger term -> ExpectedInteger (bits term)
   ExpectedNumber term -> ExpectedNumber (bits term)
+  NotANumber term -> NotANumber (bits term)
   ModeError key index term -> ModeError key index (bits term)
   OutputModeError key index term -> OutputModeError key index (bits term)
   SortError key index sort' term -> SortError key index sort' (bits term)

@@ -41,6 +41,9 @@ data SolveError
   | ExpectedNumber Term
   | DivisionByZero
   | NegativeIntegerExponent Integer
+  | -- | A float operation had no number as its result (inf - inf, 0 * inf,
+    -- a negative base to a fractional power). Infinities are numbers.
+    NotANumber Term
   | UnknownPredicate PredKey
   | -- | Declared input argument (1-based) was not ground at call time.
     ModeError PredKey Int Term
@@ -67,6 +70,7 @@ showSolveError err = case err of
   DivisionByZero -> "division by zero"
   NegativeIntegerExponent n ->
     "negative exponent in integer exponentiation: " ++ show n
+  NotANumber t -> "arithmetic result is not a number: " ++ show t
   UnknownPredicate k -> unknownPredicateMessage k
   ModeError k i t ->
     "mode error: argument "
@@ -101,7 +105,7 @@ showSolveError err = case err of
     where
       describe 0 = "failed"
       describe m = "produced " ++ show m ++ " solutions"
-  CLPTypeError t -> "CLP(Z) variable bound to a non-integer: " ++ show t
+  CLPTypeError t -> "sort error: CLP(Z) expects an integer, but got: " ++ show t
   UnboundedDomain t -> "cannot label a variable with an unbounded domain: " ++ show t
   TypeError what t -> "type error: expected " ++ what ++ ", but got: " ++ show t
   UserError msg -> msg

@@ -22,6 +22,7 @@ module Infera.CLP
     constraintVars,
     constraintTerm,
     linearize,
+    nonInteger,
 
     -- * Store
     Store (..),
@@ -57,6 +58,7 @@ import Data.List (foldl')
 import qualified Data.Map.Strict as Map
 import Data.Set (Set)
 import qualified Data.Set as Set
+import Control.Applicative ((<|>))
 import Infera.Arith
 import Infera.Error
 import Infera.Syntax
@@ -371,7 +373,20 @@ relation st rel lhs rhs = case linearize (stSubst st) (Compound "minus" [lhs, rh
 
 -- | Add @lhs rel rhs@ where the relation is over @lhs - rhs@.
 addRelation :: Rel -> Term -> Term -> Store -> Checked Store
-addRelation rel lhs rhs st = runPropagation (post (relation st rel lhs rhs) st)
+addRelation rel lhs rhs st
+  | Just bad <- nonInteger (storeWalk st lhs) <|> nonInteger (storeWalk st rhs) = Left (CLPTypeError bad)
+  | otherwise = runPropagation (post (relation st rel lhs rhs) st)
+
+-- | The first part of a constraint expression that can never be an integer:
+-- anything but a variable, an integer, or an arithmetic operator applied to
+-- such parts. A constraint on it is a sort error rather than one that can
+-- never hold.
+nonInteger :: Term -> Maybe Term
+nonInteger t = case t of
+  Var _ -> Nothing
+  IntLit _ -> Nothing
+  Compound f as | f `elem` arithOps -> foldr ((<|>) . nonInteger) Nothing as
+  other -> Just other
 
 addDiseq :: Term -> Term -> Store -> Checked Store
 addDiseq a b st = runPropagation (post (CDiseq (storeWalk st a) (storeWalk st b)) st)
@@ -392,6 +407,8 @@ addAllDifferent terms st
     pairs = [(a, b) | (i, a) <- zip [0 :: Int ..] ts, b <- drop (i + 1) ts]
 
 addReified :: Rel -> Term -> Term -> Term -> Store -> Checked Store
+addReified rel a b truth st
+  | Just bad <- nonInteger (storeWalk st a) <|> nonInteger (storeWalk st b) = Left (CLPTypeError bad)
 addReified rel a b truth st = runPropagation (post (CReified rel (storeWalk st a) (storeWalk st b) (storeWalk st truth)) st)
 
 -- | Restrict one term to an interval.

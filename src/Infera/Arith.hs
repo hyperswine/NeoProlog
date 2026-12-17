@@ -49,7 +49,14 @@ arithOps = ["plus", "minus", "mul", "div", "mod", "^", "neg", "abs", "min", "max
 -- | Evaluate an arithmetic expression.  @Right Nothing@ means the expression is
 -- blocked on an unbound variable; malformed expressions are explicit errors.
 evalNumeric :: Subst -> Term -> Either SolveError (Maybe NumericValue)
-evalNumeric s term = case walk s term of
+evalNumeric s term = do
+  r <- evalNumeric' s term
+  case r of
+    Just (NVFloat d) | isNaN d -> Left (NotANumber (deepWalk s term))
+    _ -> Right r
+
+evalNumeric' :: Subst -> Term -> Either SolveError (Maybe NumericValue)
+evalNumeric' s term = case walk s term of
   Var _ -> Right Nothing
   IntLit n -> Right (Just (NVInt n))
   FloatLit d -> Right (Just (NVFloat d))

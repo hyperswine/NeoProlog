@@ -37,7 +37,7 @@ setup <- assert (e 1 a), assert (e X b), assert (e 2 c), assert (e 1 d).
 
 QUERIES = [
     # SWI-Prolog 10.0.0
-    ("findall (A - B) (q A B) L", "L = [1 - a, A - b, 2 - c, f 1 - d, 1 - e, [] - f, [_0 | _1] - g, 2 - h]"),
+    ("findall (A - B) (q A B) L", "L = [1 - a, _0 - b, 2 - c, f 1 - d, 1 - e, [] - f, [_1 | _2] - g, 2 - h]"),
     ("findall B (q 1 B) L", "L = [a, b, e]"),
     ("findall B (q 2 B) L", "L = [b, c, h]"),
     ("findall B (q (f 1) B) L", "L = [b, d]"),
@@ -52,7 +52,7 @@ QUERIES = [
     ("setup, findall V (e 1 V) L1, findall V (e 2 V) L2", "L1 = [a, b, d], L2 = [b, c]"),
     ("setup, retract (e 1 a), findall V (e 1 V) L", "L = [b, d]"),
     ("setup, assert (e 3 q), findall V (e 3 V) L", "L = [b, q]"),
-    ("setup, assert (e 0 first), findall (K - V) (e K V) L", "L = [1 - a, K - b, 2 - c, 1 - d, 0 - first]"),
+    ("setup, assert (e 0 first), findall (K - V) (e K V) L", "L = [1 - a, _0 - b, 2 - c, 1 - d, 0 - first]"),
 ]
 
 

@@ -24,8 +24,9 @@ import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
 import Data.List (foldl')
 import qualified Data.Set as Set
+import Control.Applicative ((<|>))
 import Infera.Arith (evalIntExpr)
-import Infera.CLP (Bound (..), Constraint (..), Domain (..), LinExpr (..),
+import Infera.CLP (Bound (..), Constraint (..), Domain (..), LinExpr (..), nonInteger,
                    ReductionOutcome (..), Reduced (..), Rel (..), Store (..), fullDomain)
 import qualified Infera.CLP as P
 import Infera.Error (SolveError (..))
@@ -426,6 +427,7 @@ relation ms rel a b = do
 
 addRelation :: MutableStore -> Rel -> Term -> Term -> Checked
 addRelation ms rel a b = atomic ms $ do
+  integers ms [a, b]
   c <- liftIO (relation ms rel a b)
   liftIO (post ms c)
   runPropagation ms
@@ -445,15 +447,25 @@ addAllDifferent ms terms = atomic ms $ do
     if all integerItem ts
       then liftIO (post ms (CAllDifferent ts)) >> runPropagation ms
       else forM_ [(a, b) | (i, a) <- zip [0 :: Int ..] ts, b <- drop (i + 1) ts] $ \(a,b) -> do
+        integers ms [a, b]
         c <- liftIO (relation ms RelNe a b)
         liftIO (post ms c)
         runPropagation ms
 
 addReified :: MutableStore -> Rel -> Term -> Term -> Term -> Checked
 addReified ms rel a b truth = atomic ms $ do
+  integers ms [a, b]
   c <- liftIO (CReified rel <$> deepWalk ms a <*> deepWalk ms b <*> deepWalk ms truth)
   liftIO (post ms c)
   runPropagation ms
+
+-- | A constraint on a part that can never be an integer is a sort error.
+integers :: MutableStore -> [Term] -> M ()
+integers ms ts = do
+  walked <- liftIO (mapM (deepWalk ms) ts)
+  case foldr ((<|>) . nonInteger) Nothing walked of
+    Just bad -> throwError (Raised (CLPTypeError bad))
+    Nothing -> pure ()
 
 addDomain :: MutableStore -> Term -> Bound -> Bound -> Checked
 addDomain ms t lo hi = addDomains ms [t] lo hi

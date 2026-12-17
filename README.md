@@ -236,9 +236,10 @@ Declaration alternatives are analysed in runtime selection order: every mode
 that could precede the first definitely eligible mode contributes to the
 guarantee. Guard proofs require shared operands to be ground before the call,
 including calls with aliased arguments. Term identity (`==`, `!=`) is analysed
-separately from numeric or lexical ordering. Numeric ordering places NaN after
-other numeric values and compares numeric NaNs equally, so reversing operands
-reverses the ordering; this does not change term identity.
+separately from numeric or lexical ordering. No NaN reaches a comparison: a
+float operation whose result is not a number (infinity minus infinity, zero
+times infinity, a negative base to a fractional power) is an arithmetic error,
+as division by zero is. Infinities are numbers.
 
 ## Engine
 

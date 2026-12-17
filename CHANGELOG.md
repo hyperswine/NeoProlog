@@ -34,6 +34,9 @@ Releases before 3.0 are described on
 | `memberchk X L` | `once (member X L)` |
 | `dif A B` | `A != B`; with `std/coroutine` loaded it suspends as `dif` did |
 | `p : unsafe.` for recursion not proved total | `p : partial.`; `unsafe` is for cut, dynamic facts and output |
+| `findall Z G L` gave `L = [Z, Z]` (the caller's variable in every answer) | each answer is a copy: `L = [_0, _1]` |
+| `X #= rat 5 2`, `X #= 2.5` stayed as a constraint that could never hold | a sort error: CLP(Z) expects an integer |
+| a float result of NaN (`I - I` for an infinite `I`) | an arithmetic error, like division by zero |
 | converting by hand | `python3 scripts/convert-to-3.py PATH...` does the mechanical parts |
 | `boolean:attr_unify_hook` | `boolean.attr_unify_hook` |
 | a module's names reached through another import | import the module where it is used: imports are not transitive |
@@ -55,6 +58,13 @@ Releases before 3.0 are described on
   out of memory now exits 2 with one `Error:` line, where the runtime used to
   exit 251 and suggest `+RTS -M`.
 - **The banner** appears only in `repl`.
+- **`findall` copies each answer.** Variables still unbound in an answer are
+  fresh, including the caller's own; `bagof`, `setof` and `aggregate_all`
+  already did, and now all four agree.
+- **A CLP(Z) constraint on something that can never be an integer** (an atom,
+  a float, a string, a compound that is not arithmetic) is a sort error, as
+  binding a constrained variable to one already was.
+- **NaN is an arithmetic error.** Infinities stay numbers.
 - **`partial`** acknowledges recursion that is not proved total, which `unsafe`
   used to cover. `unsafe` keeps cut, dynamic facts and output. Unnecessary
   markers are reported as `unnecessary-unsafe` and `unnecessary-partial`.

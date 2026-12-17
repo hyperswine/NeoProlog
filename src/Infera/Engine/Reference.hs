@@ -807,9 +807,9 @@ findAll :: Env -> Int -> SolverState -> Term -> Term -> Term -> Search
 findAll env fuel st tmpl g l =
   let sub = opaque (solveGoal env fuel st g)
       founds = [st' | Found st' <- sub]
-      -- Each solution is a copy: variables created inside the findall are
-      -- renamed apart, per solution and from everything created after it.
-      -- Variables that existed before the findall stay shared.
+      -- Each solution is a copy: every variable still unbound in it is
+      -- renamed apart, per solution and from everything created after it,
+      -- including variables that existed before the findall (3.0).
       (results, fresh') = renameApart (ssFresh st) [deepWalk (subst st') tmpl | st' <- founds]
       pass = passThrough sub
       -- output produced by the collected solutions, in order
@@ -883,7 +883,7 @@ renameApart :: VarId -> [Term] -> ([Term], VarId)
 renameApart start terms = let (final, renamed) = mapAccumL one start terms in (renamed, final)
   where
     one next t =
-      let inside = nub [v | v <- termVarIds t, v >= start]
+      let inside = nub (termVarIds t)
           table = IM.fromList (zip inside [next ..])
           rename term = case term of
             Var v -> Var (IM.findWithDefault v v table)

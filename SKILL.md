@@ -214,7 +214,7 @@ are qualified heads: `boolean.attr_unify_hook`.
   `X * X #= 49` waits until ground.
 - Labeling picks the smallest domain first, so listing derived small-domain variables can thrash: label the decision
   variables only. Answer order follows this choice.
-- Post constraints before `label` (`perf-labeling-before-constraints`). `findall` copies its template: do not thread
+- Post constraints before `label` (`perf-labeling-before-constraints`). `findall` copies each answer, every unbound variable fresh: do not thread
   constraint variables through it. Constrained calls are never tabled.
 
 ## Other gotchas

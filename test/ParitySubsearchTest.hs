@@ -7,6 +7,7 @@ module ParitySubsearchTest (paritySubsearchGroup) where
 import Control.Monad (forM_)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as Map
+import Data.Maybe (mapMaybe)
 import Data.Word (Word64)
 import GHC.Float (castDoubleToWord64)
 import Hedgehog hiding (Var)
@@ -248,8 +249,10 @@ prop_findall_identity_and_fresh_reuse :: Property
 prop_findall_identity_and_fresh_reuse = unit $ do
   program <- load "local (pair A A)."
   forM_
-    [ ("findall X true L, X = shared?", ["X = shared, L = [shared]"]),
-      ("X = (box Y), findall X true L, Y = shared?", ["X = box shared, Y = shared, L = [box shared]"]),
+    -- Each answer is a copy (3.0): a variable unbound in it is fresh, even
+    -- one the caller binds afterwards.
+    [ ("findall X true L, X = shared?", ["X = shared, L = [_0]"]),
+      ("X = (box Y), findall X true L, Y = shared?", ["X = box shared, Y = shared, L = [box _0]"]),
       ("findall X fail L?", ["L = []"]),
       -- A solution's own variables are renamed apart from later ones: binding
       -- a variable created after the findall does not reach into its copy.
@@ -260,12 +263,17 @@ prop_findall_identity_and_fresh_reuse = unit $ do
       expectAnswers query items expected
   (query, items) <- compareText emptyProgram
     "findall (pair X Y) (Y = X ; true) L, X = shared?"
-  let expected = mkList
-        [Compound "pair" [Atom "shared", Atom "shared"], Compound "pair" [Atom "shared", Var 1]] Nothing
   case foundStates items of
     [state] -> do
       let listId = maybe (error "missing List root") id (lookup "L" (queryNames query))
-      deepWalk (stSubst (Reference.ssStore state)) (Var listId) === expected
+      case deepWalk (stSubst (Reference.ssStore state)) (Var listId) of
+        -- The first answer keeps its aliasing inside the copy; the second
+        -- has two fresh variables; none of them is the caller's X or Y.
+        Compound "cons" [Compound "pair" [Var a, Var b], Compound "cons" [Compound "pair" [Var c, Var d], Atom "nil"]] -> do
+          a === b
+          assert (c /= d && a /= c && a /= d)
+          assert (all (`notElem` mapMaybe (`lookup` queryNames query) ["X", "Y"]) [a, c, d])
+        other -> annotateShow other >> failure
     _ -> failure
 
 -- Store representation may contain different substitution paths after heap

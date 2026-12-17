@@ -181,9 +181,10 @@ prop_nan_swapped_guards_regression = unit $ do
       "wrapper R <- N is (-1.0) ^ 0.5, p N R."
     ]
   result <- equivalent program "wrapper R?"
-  -- Numeric ordering places NaN above non-NaNs. Reversing operands must
-  -- reverse the ordering; Double's default Ord instance violates this.
-  expectAnswers result ["R = first"]
+  -- A NaN result is an arithmetic error (3.0), so neither guard sees one;
+  -- both execution paths fault the same way before choosing a clause.
+  summaryAnswers result === []
+  [() | NotANumber _ <- summaryErrors result] === [()]
 
 prop_numeric_order_laws :: Property
 prop_numeric_order_laws = generated 100 $ do

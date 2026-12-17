@@ -260,6 +260,12 @@ prop_engine_arith_in_heads = unit $ do
   assertAnswers "" "3 > 2, 2 >= 2, 1 < 2, 2 <= 2?" ["true."]
   assertErrorContains "" "X is Y + 1?" "not sufficiently instantiated"
   assertErrorContains "" "X is 1 / 0?" "division by zero"
+  -- NaN is an arithmetic error; infinities are numbers.
+  assertErrorContains "" "I is 10.0 ^ 400, X is I - I?" "not a number"
+  assertErrorContains "" "I is 10.0 ^ 400, X is 0 * I?" "not a number"
+  assertErrorContains "" "X is (0 - 8.0) ^ 0.5?" "not a number"
+  assertErrorContains "" "I is 10.0 ^ 400, I - I > 0?" "not a number"
+  assertAnswers "" "I is 10.0 ^ 400, X is 0 - I?" ["I = Infinity, X = -Infinity"]
 
 -- Ground arithmetic is evaluated only in arguments the callee expects to be
 -- numeric (docs/2026-11-15-GENERAL-PURPOSE.md, Step 0); elsewhere it is data.
@@ -811,7 +817,7 @@ prop_clp_basic = unit $ do
   assertAnswers "" "X in 1..3, X #= 7?" ["false."]
   assertAnswers "" "X + Y #= 10?" ["X + Y #= 10"]
   assertErrorContains "" "label [X]?" "unbounded domain"
-  assertErrorContains "" "X in 1..3, X = a?" "bound to a non-integer"
+  assertErrorContains "" "X in 1..3, X = a?" "CLP(Z) expects an integer"
 
 prop_clp_labeling_solves :: Property
 prop_clp_labeling_solves = unit $ do

@@ -236,8 +236,9 @@ counterScopes = 2
 -- known; a condition only counts them.
 data Scope = SBuffer !(IORef [SearchItem]) | SCount !(IORef Int)
 
--- A findall solution copied out of the heap. Cells older than the findall
--- entry are kept by reference; younger free variables become fresh.
+-- A copied answer. Cells older than the boundary are kept by reference;
+-- younger free variables become fresh. A findall copies with boundary 0, so
+-- every free variable is fresh (3.0); a minimum winner keeps older cells.
 data Copy = CpRef !Int | CpFresh !Int !(Maybe Int) | CpWord !Word' | CpStruct !Word' [Copy]
 
 -- Scratch storage belongs to one query, and contains no logical roots.
@@ -789,7 +790,7 @@ run' m cont = case cont of
     backtrack m
   CExitFindAll _ results template base entryHeap entryOut _ -> do
     word <- buildArg m base False template
-    copy <- copyOut m entryHeap word
+    copy <- copyOut m 0 word
     produced <- outputSince m entryOut
     modifyIORef' results ((copy, produced) :)
     backtrack m
@@ -1907,7 +1908,7 @@ drainNativeFindAll m predicate kernel !saved !entryH !entryTR !d results templat
       loop !hasMore = do
         hAfterSol <- heapTop s
         word <- buildArg m base False template
-        copy <- copyOut m entryHeap word
+        copy <- copyOut m 0 word
         setHeapTop s hAfterSol
         modifyIORef' results ((copy, []) :)
         if not hasMore
@@ -3541,7 +3542,11 @@ evalExpr m base expr = case expr of
   EBig n -> pure (Right (Just (NVInt n)))
   EFlt d -> pure (Right (Just (NVFloat d)))
   EPat pattern -> buildArg m base False pattern >>= evalWord m
-  EOp op operands -> applyOp op <$> mapM (evalExpr m base) operands
+  EOp op operands -> do
+    r <- applyOp op <$> mapM (evalExpr m base) operands
+    case r of
+      Right (Just (NVFloat d)) | isNaN d -> Left . NotANumber <$> exprTerm m base expr
+      _ -> pure r
 
 -- | Evaluate a heap word as a number: immediate, boxed, or arithmetic data.
 evalWord :: Machine -> Word' -> IO (Either SolveError (Maybe NumericValue))
@@ -3561,7 +3566,10 @@ evalWord m w0 = do
           case IM.lookup (funKey f) (cpArith (mCore m)) of
             Just op -> do
               children <- forM [1 .. funArity f] $ \i -> readCell s (valOf w + i)
-              applyOp op <$> mapM (evalWord m) children
+              r <- applyOp op <$> mapM (evalWord m) children
+              case r of
+                Right (Just (NVFloat d)) | isNaN d -> Left . NotANumber <$> exportFor m w
+                _ -> pure r
             Nothing -> Left . ExpectedNumber <$> exportFor m w
       | otherwise -> Left . ExpectedNumber <$> exportFor m w
   where
@@ -4174,7 +4182,7 @@ drainDynamicFindAll m key factsSeq !base patterns results template !faBase !entr
                 when ok $ do
                   hAfter <- heapTop s
                   word <- buildArg m faBase False template
-                  copy <- copyOut m entryHeap word
+                  copy <- copyOut m 0 word
                   setHeapTop s hAfter
                   modifyIORef' results ((copy, []) :)
                 unwindTrail s tr0
