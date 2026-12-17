@@ -1,15 +1,22 @@
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# OPTIONS_GHC -Wno-name-shadowing #-}
 
 -- | The interactive read-eval-print loop.
 module Infera.Repl
   ( runRepl,
-    runTraceFile,
+    QueryOptions (..),
+    runQueries,
     describePred,
     showSignature,
   )
 where
 
-import Control.Exception (AsyncException (HeapOverflow))
+import Control.Exception (AsyncException (HeapOverflow), IOException, evaluate, try)
+import qualified Control.Exception as CE
+import Data.Version (showVersion)
+import Paths_infera (version)
+import System.Directory (XdgDirectory (XdgState), createDirectoryIfMissing, getXdgDirectory)
+import System.FilePath ((</>))
 import qualified Control.Monad.Catch as Catch
 import Control.Monad.IO.Class (liftIO)
 import Data.IORef
@@ -31,8 +38,8 @@ import Infera.Syntax
 import Prettyprinter hiding (SChar)
 import Prettyprinter.Render.Terminal
 import System.Console.Haskeline
-import System.Environment (getArgs, lookupEnv)
-import System.Exit (exitFailure)
+import System.Environment (lookupEnv)
+import System.Exit (ExitCode (..))
 import System.IO (BufferMode (LineBuffering), hIsTerminalDevice, hPutStrLn, hSetBuffering, stderr, stdout)
 import System.IO.Unsafe (unsafePerformIO)
 
@@ -120,19 +127,22 @@ replComplete progRef input@(leftRev, _)
       let names = nub (predNames prog ++ [":quit", ":q", ":load", ":reload", ":r", ":sig", ":preds", ":trace", ":help"])
       return [simpleCompletion n | n <- names, word `isPrefixOf` n]
 
-runRepl :: IO ()
-runRepl = do
+-- | The prompt, after loading the given file and running its queries.
+-- History lives in the user's state directory, not the current one.
+runRepl :: Maybe FilePath -> IO ()
+runRepl start = do
   progRef <- newIORef emptyProgram
   fileRef <- newIORef (Nothing :: Maybe FilePath)
+  history <- historyPath
   let settings =
         (defaultSettings :: Settings IO)
           { complete = replComplete progRef,
-            historyFile = Just ".infera_history"
+            historyFile = history
           }
   runInputT settings $ do
     outputStrLn $
       renderDoc $
-        annotate (bold <> color Cyan) (pretty "Infera v2")
+        annotate (bold <> color Cyan) (pretty ("Infera " ++ showVersion version))
           <> annotate (colorDull White) (pretty " — clauses: ")
           <> annotate (colorDull Yellow) (pretty "color red.")
           <+> annotate (colorDull White) (pretty "queries: ")
@@ -144,10 +154,9 @@ runRepl = do
         annotate
           (colorDull White)
           (pretty "Commands: :load <file>   :reload (:r)   :sig [pred]   :preds   :trace <query>   :quit (:q)   Ctrl+D")
-    args <- liftIO getArgs
-    case args of
-      (file : _) -> handleLine progRef fileRef (":load " ++ file)
-      [] -> loop progRef fileRef
+    case start of
+      Just file -> handleLine progRef fileRef (":load " ++ file)
+      Nothing -> loop progRef fileRef
   where
     prompt = renderDoc (annotate (bold <> color Blue) (pretty "> "))
 
@@ -194,7 +203,7 @@ runRepl = do
           loop progRef fileRef
       | ":help" == trimmed = do
           outputStrLn "Clauses end with '.', queries with '?'.  Declarations: name : det (sort: mode) ..."
-          outputStrLn ":trace <query?> runs one query with Call/Exit/Redo/Fail/Cut/error events and source positions."
+          outputStrLn ":trace <query?> runs one query with Call/Exit/Redo/Fail/Cut/error events and source positions.\n:load FILE, :reload, :sig [NAME], :preds, :quit"
           loop progRef fileRef
       | ":trace " `isPrefixOf` trimmed = do
           case parseQuery (dropWhile (== ' ') (drop 7 trimmed)) of
@@ -264,7 +273,7 @@ runRepl = do
       renderQuerySummary (maybe (solveAll prog q) id effectResult)
 
     outOfMemory e = case e of
-      HeapOverflow -> outputStrLn (renderDoc (docErr "out of memory: the query exhausted the heap limit (three quarters of physical memory, or +RTS -M)"))
+      HeapOverflow -> outputStrLn (renderDoc (docErr "out of memory: the query exhausted the heap limit (three quarters of physical memory, or --memory)"))
       other -> Catch.throwM other
 
     queryVarName q v = maybe (showVarDefault v) id (lookup v [(vid, n) | (n, vid) <- queryNames q])
@@ -295,39 +304,161 @@ runRepl = do
       if null output then pure () else outputStr output
       outputStrLn (renderDoc (docAnswer answer))
 
--- | Trace a checked file's inline queries, or an explicit query. Events and
--- located errors go to stderr; ordinary answer/output text goes to stdout.
-runTraceFile :: FilePath -> Maybe String -> IO ()
-runTraceFile file queryText = do
-  loaded <- loadFile file
+-- | Where the prompt keeps its history; none when the directory cannot be made.
+historyPath :: IO (Maybe FilePath)
+historyPath = do
+  found <- try $ do
+    directory <- getXdgDirectory XdgState "infera"
+    createDirectoryIfMissing True directory
+    pure (directory </> "history")
+  pure (either (\(_ :: IOException) -> Nothing) Just found)
+
+-- | How @infera query@ and @infera trace@ run.
+data QueryOptions = QueryOptions
+  { -- | Events on stderr ('infera trace').
+    qoTrace :: Bool,
+    qoJson :: Bool,
+    -- | Stop each query after this many answers.
+    qoLimit :: Maybe Int
+  }
+
+-- | What became of one query.
+data Outcome = Outcome
+  { outcomeQuery :: Query,
+    outcomeSummary :: QuerySummary,
+    -- | The answer limit stopped the search; more answers may exist.
+    outcomeLimited :: Bool,
+    -- | The search did not finish: a fault such as running out of memory.
+    outcomeFault :: Maybe String
+  }
+
+-- | Run a file's inline queries, or the given goal instead. Answers go to
+-- stdout, everything else to stderr. The status follows section 3.1 of the
+-- 3.0 plan: with a goal, 0 for an answer, 1 for none or only undefined
+-- ones; without, 0 when every query ran; 2 for a load error, a fault or a
+-- search stopped by the depth limit.
+runQueries :: QueryOptions -> FilePath -> Maybe String -> IO ExitCode
+runQueries opts file goal = do
+  loaded <- try (loadFile file)
   case loaded of
-    Left err -> die err
-    Right (program, inline) -> case traverse parseQuery queryText of
-      Left err -> die err
+    Left err -> failWith (show (err :: IOException))
+    Right (Left err) -> failWith err
+    Right (Right (program, inline)) -> case traverse (parseQuery . asQuery) goal of
+      Left err -> failWith err
       Right explicit -> do
         let queries = maybe inline (: []) explicit
-        if null queries then die "No inline query. Usage: infera --trace FILE [\"query?\"]" else pure ()
-        summaries <- mapM (run program) queries
-        if any (\summary -> not (null (summaryErrors summary)) || summaryExhausted summary) summaries
-          then exitFailure else pure ()
+        when' (qoTrace opts) (hSetBuffering stderr LineBuffering)
+        outcomes <- mapM (one program) queries
+        if qoJson opts then putStrLn (outcomesJSON outcomes) else pure ()
+        pure (status (maybe False (const True) explicit) outcomes)
   where
-    die err = hPutStrLn stderr ("Error: " ++ err) >> exitFailure
-    run program query = do
-      loaded <- preloadFiles program (queryGoals query)
-      -- Unbuffered, a long trace spends most of its time writing characters.
-      hSetBuffering stderr LineBuffering
-      items <- consumeTrace (hPutStrLn stderr) (traceQuery loaded query)
-      let summary = summarizeSearch query items
-      mapM_ answer (summaryAnswers summary)
-      case summaryErrors summary of
-        err : _ -> hPutStrLn stderr ("Error: " ++ showSolveError err)
-        [] | null (summaryAnswers summary) && not (summaryExhausted summary) -> putStrLn "false."
-        [] -> pure ()
+    failWith err = hPutStrLn stderr ("Error: " ++ err) >> pure (ExitFailure 2)
+    when' c act = if c then act else pure ()
+    -- The ? may be left out on the command line.
+    asQuery text = case reverse (dropWhileEnd (== ' ') (dropWhile (== ' ') text)) of
+      '?' : _ -> text
+      '.' : rest -> reverse rest ++ "?"
+      other -> reverse other ++ "?"
+    labelled = maybe True (const False) goal
+    one program query = do
+      prepared <- preloadFiles program (queryGoals query)
+      when' (labelled && not (qoJson opts)) $ putStrLn (renderDoc (annotate (colorDull White) (pretty ("> " ++ goalText query))))
+      outcome <- CE.handle (outOfMemory query) $ do
+        (summary, limited) <- solve prepared query
+        -- Run the search here, inside the handler.
+        _ <- evaluate (length (show summary))
+        pure (Outcome query summary limited Nothing)
+      if qoJson opts then pure () else report outcome
+      pure outcome
+    outOfMemory query e = case e of
+      HeapOverflow ->
+        pure (Outcome query (QuerySummary [] [] False) False (Just "out of memory: the query exhausted the heap limit (three quarters of physical memory, or --memory)"))
+      other -> CE.throwIO other
+    solve prepared query
+      | qoTrace opts = do
+          items <- consumeTrace (hPutStrLn stderr) (fst (limited (traceQuery prepared query)))
+          pure (summarizeSearch query items, reachedLimit items)
+      | otherwise = do
+          effects <- runEffectQuery prepared query
+          case effects of
+            Just summary -> pure (summary, False)
+            Nothing -> let (items, cut) = limited (solveQuery prepared query) in pure (summarizeSearch query items, cut)
+    limited items = case qoLimit opts of
+      Nothing -> (items, False)
+      Just n -> takeAnswers n items
+    reachedLimit items = maybe False (\n -> length [() | Found _ <- items] >= n) (qoLimit opts)
+    report outcome = do
+      let summary = outcomeSummary outcome
+          answers = summaryAnswers summary
+      mapM_ showAnswerLine answers
+      mapM_ (\err -> hPutStrLn stderr ("Error: " ++ showSolveError err)) (summaryErrors summary)
+      mapM_ (\err -> hPutStrLn stderr ("Error: " ++ err)) (outcomeFault outcome)
       if summaryExhausted summary then hPutStrLn stderr "Search depth limit reached; the query is incomplete." else pure ()
-      pure summary
-    answer value = do
-      putStr (concatMap renderOutputEvent (answerOutput value))
-      putStrLn (showAnswer value)
+      if null answers && null (summaryErrors summary) && not (summaryExhausted summary) && outcomeFault outcome == Nothing
+        then putStrLn (renderDoc (annotate (bold <> color Red) (pretty "false.")))
+        else pure ()
+    showAnswerLine answer = do
+      putStr (concatMap renderOutputEvent (answerOutput answer))
+      putStrLn (renderDoc (docAnswer answer))
+    status explicit outcomes
+      | any faulted outcomes = ExitFailure 2
+      | not explicit = ExitSuccess
+      | any (any (not . answerUndefined) . summaryAnswers . outcomeSummary) outcomes = ExitSuccess
+      | otherwise = ExitFailure 1
+    faulted o = outcomeFault o /= Nothing || not (null (summaryErrors (outcomeSummary o))) || summaryExhausted (outcomeSummary o)
+
+-- | The items up to and including the nth answer, and whether the nth was
+-- reached. Nothing after it is computed.
+takeAnswers :: Int -> Search -> (Search, Bool)
+takeAnswers n items = go n items
+  where
+    go _ [] = ([], False)
+    go k (item@(Found _) : rest)
+      | k <= 1 = ([item], True)
+      | otherwise = let (more, cut) = go (k - 1) rest in (item : more, cut)
+    go k (item : rest) = let (more, cut) = go k rest in (item : more, cut)
+
+goalText :: Query -> String
+goalText q = intercalateComma (map (showTermWith name) (queryGoals q))
+  where
+    name v = maybe (showVarDefault v) id (lookup v [(vid, n) | (n, vid) <- queryNames q])
+    intercalateComma = foldr1' (\a b -> a ++ ", " ++ b)
+    foldr1' _ [] = ""
+    foldr1' f xs = foldr1 f xs
+
+-- | @infera query --json@: one object for the whole run.
+outcomesJSON :: [Outcome] -> String
+outcomesJSON outcomes = "{\"queries\":[" ++ commaSep (map outcome outcomes) ++ "]}"
+  where
+    outcome o =
+      let summary = outcomeSummary o
+       in "{\"goal\":" ++ jsonText (goalText (outcomeQuery o))
+            ++ ",\"answers\":[" ++ commaSep (map answer (summaryAnswers summary)) ++ "]"
+            ++ ",\"errors\":[" ++ commaSep (map jsonText (map showSolveError (summaryErrors summary) ++ maybe [] (: []) (outcomeFault o))) ++ "]"
+            ++ ",\"limited\":" ++ bool (outcomeLimited o)
+            ++ ",\"incomplete\":" ++ bool (summaryExhausted summary) ++ "}"
+    answer a =
+      let nameOf v = IM.findWithDefault (showVarDefault v) v (answerNames a)
+       in "{\"bindings\":{" ++ commaSep [jsonText v ++ ":" ++ jsonText (showTermWith nameOf t) | (v, t) <- answerBindings a] ++ "}"
+            ++ ",\"constraints\":[" ++ commaSep (map jsonText (answerResiduals a)) ++ "]"
+            ++ ",\"output\":" ++ jsonText (concatMap renderOutputEvent (answerOutput a))
+            ++ ",\"undefined\":" ++ bool (answerUndefined a) ++ "}"
+    bool b = if b then "true" else "false"
+    commaSep = foldr (\x acc -> if null acc then x else x ++ "," ++ acc) ""
+
+jsonText :: String -> String
+jsonText s = "\"" ++ concatMap escape s ++ "\""
+  where
+    escape c = case c of
+      '"' -> "\\\""
+      '\\' -> "\\\\"
+      '\n' -> "\\n"
+      '\r' -> "\\r"
+      '\t' -> "\\t"
+      _ | fromEnum c < 0x20 -> "\\u" ++ hex4 (fromEnum c)
+        | otherwise -> [c]
+    hex4 n = [hexDigit (n `div` 4096 `mod` 16), hexDigit (n `div` 256 `mod` 16), hexDigit (n `div` 16 `mod` 16), hexDigit (n `mod` 16)]
+    hexDigit d = "0123456789abcdef" !! d
 
 -- Consume the event stream as it is generated, retaining only the ordinary
 -- result stream required by the existing query summary renderer.

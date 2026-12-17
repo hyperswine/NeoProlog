@@ -1,6 +1,6 @@
 # Four-by-four Sudoku: a complete finite-domain model, not a generate-and-test
 # permutation search. Each row, column and two-by-two box contains 1,2,3,4.
-# Run: infera examples/sudoku4.infera
+# Run: infera query examples/sudoku4.infera
 #
 # Keep modeling separate from enumeration: sudoku_model can be composed with
 # extra clues before sudoku labels anything. Undeclared model predicates keep

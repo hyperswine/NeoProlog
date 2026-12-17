@@ -23,23 +23,25 @@ recursion](docs/2026-11-16-TOTAL-RECURSION.md), [current engine](docs/2026-10-17
 [examples/](examples).
 
 Check `infera --version` first. An installed binary may be older than the source (2.5.0 lacks `std/verify`). Build from the
-checkout when in doubt. There is no `--help`: an unknown flag is treated as a file name and opens the REPL.
+checkout when in doubt. Binaries up to 2.7.0 have the older command line (`infera FILE` loads a file and opens the REPL;
+`--trace`; `+RTS -M`); `infera help` exists only after it.
 
 ## Commands
 ```sh
-infera FILE.infera              # load, run inline queries, then REPL (add </dev/null in scripts)
-infera check FILES...            # diagnostics only, runs nothing; exit 1 on errors, 0 on warnings
-infera check --json FILES...     # {diagnostics, predicates}; --json --stdin PATH reads a buffer
-infera run FILE.infera ARGS...  # call `main Args`; inline queries are not run
-infera --trace FILE "query?"     # Call/Exit/Redo/Fail events on stderr
-infera reg FILE.infera          # register a module in ./neoprolog.conf
-infera FILE +RTS -M4g -RTS       # cap memory; default cap is 3/4 of physical RAM
+infera query FILE [GOAL]         # run the file's inline queries, or GOAL ("path a X", ? optional)
+infera query --limit 5 FILE GOAL # stop after 5 answers; --json prints one JSON object
+infera check FILES...            # diagnostics only, runs nothing; --json for {diagnostics, predicates}
+infera run FILE ARGS...          # call `main Args`; every argument after FILE goes to the program
+infera trace FILE [GOAL]         # like query, with Call/Exit/Redo/Fail events on stderr
+infera repl [FILE]               # the prompt
+infera help [COMMAND]            # usage
+infera query --memory 4G --max-depth 100000 FILE   # caps; default memory is 3/4 of physical RAM
 ```
 
-- Always run `check` before running. Loading a file with errors prints one `Error:` line and skips its queries, and the REPL
-  form **still exits 0**. Use `check` or `run` when you need an exit status.
-- `run` exits 0 on success, 1 (silently) if `main` fails or a `phrase_from` does not match, 2 on a fault (including load
-  errors and a missing `main : io.`), or the `halt N` value.
+- Always run `check` before running. Answers go to stdout, everything else (errors, diagnostics, trace events) to stderr.
+- Exit status, the same for every command: 0 success (an answer, `main` succeeded, no errors found); 1 a negative result
+  (`false.`, only undefined answers, `main` failed, `check` found errors); 2 no result (usage, unreadable file, load error,
+  fault, depth or memory limit); N for `halt N`. `query FILE` without a goal exits 0 when every query ran.
 - REPL: clauses end in `.`, queries in `?`; `:load F`, `:reload`, `:sig PRED`, `:preds`, `:trace QUERY?`, `:quit`. `:sig`
   shows signature and `tabled: yes/no`.
 - There is no separate unit-test runner. Put expected facts in inline queries or a `main` that calls `halt 1`, and drive them
@@ -222,7 +224,7 @@ Pure queries run on the Core engine with a JIT for eligible det/semidet predicat
 and negation through tabled recursion use the slower reference engine. What helps: tail recursion with accumulators, exclusive first arguments or guards
 (so clauses infer `semidet`; check with `:sig`), `notable` for searches, `table` for overlapping subproblems. Environment
 switches read by the source: `INFERA_JIT=0`, `INFERA_JIT_DEBUG=1`, `INFERA_JIT_XCHECK=DIR`, `INFERA_CORE_STREAM=0`,
-`INFERA_MAX_DEPTH=N` (only `INFERA_JIT=0` run here). Reports: [docs/2026-10-15-PERFORMANCE.md](docs/2026-10-15-PERFORMANCE.md).
+and the `--max-depth N` option (only `INFERA_JIT=0` run here). Reports: [docs/2026-10-15-PERFORMANCE.md](docs/2026-10-15-PERFORMANCE.md).
 
 ## Editor
 VS Code extension and language server in [lsp/](lsp): all diagnostics come from `infera check --json --stdin`. Install
@@ -238,7 +240,7 @@ GHC 9.8.2 and cabal. Layout: `src/Infera/Syntax.hs` (parser), `Infer.hs`, `Termi
 cabal build exe:infera
 BIN="$(cabal list-bin exe:infera)"
 python3 test/example_programs.py "$BIN"          # quick independent check of examples
-cabal test infera-test --test-options='+RTS -M16g -RTS'   # over 9 min on a busy Mac; cap memory
+GHCRTS=-M16g cabal test infera-test          # over 9 min on a busy Mac; cap memory
 python3 test/cli.py "$BIN"                       # CLI acceptance, 20 s limits per example
 ```
 

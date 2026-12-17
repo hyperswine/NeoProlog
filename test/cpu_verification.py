@@ -55,9 +55,9 @@ class Runner:
         self.queries += 1
         path = self.directory / f'cpu{self.queries}.infera'
         path.write_text((self.source if source is None else source) + '\n> ' + goal + '?\n')
-        result = subprocess.run([str(self.binary), str(path), '+RTS', '-N1', '-RTS'],
-                                input=':quit\n', capture_output=True, text=True,
-                                env=self.env, cwd=self.directory, timeout=180)
+        result = subprocess.run([str(self.binary), 'query', str(path)],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                env=dict(self.env, GHCRTS='-N1'), cwd=self.directory, timeout=180)
         assert result.returncode == 0 and 'Error:' not in result.stdout + result.stderr, (
             goal, result.returncode, result.stdout[-1200:], result.stderr)
         return result.stdout

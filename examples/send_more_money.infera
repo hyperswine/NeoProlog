@@ -1,7 +1,7 @@
 # Cryptarithmetic puzzles: SEND + MORE = MONEY and DONALD + GERALD = ROBERT.
 # Demonstrates both finite-domain CLP(Z) propagation and carry-column native
 # backtracking search (compiled by the whole-clause JIT).
-# Run: infera examples/send_more_money.infera
+# Run: infera query examples/send_more_money.infera
 <- notable.
 
 # 1. CLP(Z) finite-domain model for SEND + MORE = MONEY.

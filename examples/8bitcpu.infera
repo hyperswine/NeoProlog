@@ -1,6 +1,6 @@
 <- import "std/verify".
 # 8-bit CPU: simulation, exhaustive finite proofs, and counterexamples.
-# Run: infera examples/8bitcpu.infera
+# Run: infera query examples/8bitcpu.infera
 # Tutorial and exact proof domains: docs/2026-11-17-CPU-VERIFICATION.md
 #
 # cpu PC A B Z C: byte registers A/B; boolean zero/carry flags.

@@ -2,7 +2,7 @@
 # Every rule window W H Max caps bombs in EVERY overlapping W-by-H rectangle.
 # Rules wider/taller than the board have no matching windows and are vacuous.
 #
-# Load: infera examples/minesweeper.infera
+# Load: infera repl examples/minesweeper.infera
 #   once (mines 10 10 50 2 Grid)?
 #   emit (show_mines 10 10 50 [window 2 2 2])?
 #   once (minefield 8 6 12 [window 2 2 2, window 3 3 3] Grid)?

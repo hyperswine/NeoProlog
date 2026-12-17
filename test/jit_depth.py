@@ -1,6 +1,6 @@
 """JIT and interpreter must agree on the resolution depth limit.
 
-There is no limit by default (memory bounds a search); INFERA_MAX_DEPTH sets
+There is no limit by default (memory bounds a search); --max-depth sets
 one, and this check sets it to 100000 so both modes cross it at one point.
 
 Depth is continuation depth: a last call does not deepen it, so tail loops
@@ -49,17 +49,19 @@ QUERIES = [
 
 
 def answers(jit):
-    env = dict(os.environ, INFERA_JIT=jit, INFERA_MAX_DEPTH="100000")
+    env = dict(os.environ, INFERA_JIT=jit)
     with tempfile.TemporaryDirectory(prefix="infera-jit-depth-") as tmp:
         out = []
         for query, _ in QUERIES:
             target = Path(tmp) / "main.infera"
             target.write_text(PROGRAM + "> " + query + "\n")
-            result = subprocess.run([binary, str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
+            result = subprocess.run([binary, "query", "--max-depth", "100000", str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, timeout=600)
             lines = result.stdout.splitlines()
-            index = next(i for i, line in enumerate(lines) if line.startswith("Loaded "))
-            out.append(lines[index + 2].strip())
+            index = next(i for i, line in enumerate(lines) if line.startswith("> "))
+            # A query stopped by the depth limit answers nothing on stdout.
+            rest = lines[index + 1:] or result.stderr.splitlines()
+            out.append(rest[0].strip())
         return out
 
 

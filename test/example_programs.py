@@ -39,9 +39,9 @@ class Runner:
 
     def run(self, path, *args):
         result = subprocess.run(
-            [str(self.binary), str(path), *args, "+RTS", "-N1", "-RTS"],
-            input=":quit\n", capture_output=True, text=True, timeout=30,
-            cwd=self.directory, env=self.env)
+            [str(self.binary), "query", str(path), *args],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+            cwd=self.directory, env=dict(self.env, GHCRTS="-N1"))
         require(result.returncode == 0, result.stdout + result.stderr)
         require(not re.search(r"Error:|search depth limit", result.stdout + result.stderr, re.I),
                 result.stdout + result.stderr)
@@ -428,7 +428,8 @@ def main():
     binary = args.binary.resolve()
     diagnostics = subprocess.run([str(binary), "check", "--json",
                                   *(str(ROOT / "examples" / (name + ".infera")) for name in EXAMPLES),
-                                  "+RTS", "-N1", "-RTS"], capture_output=True, text=True, timeout=30, cwd=ROOT)
+                                  ], capture_output=True, text=True, timeout=30, cwd=ROOT,
+                                 env=dict(os.environ, GHCRTS="-N1"))
     require(diagnostics.returncode == 0, diagnostics.stdout + diagnostics.stderr)
     require(all(d["severity"] == "information" for d in json.loads(diagnostics.stdout)["diagnostics"]),
             "examples must have no diagnostic warnings or errors: " + diagnostics.stdout)

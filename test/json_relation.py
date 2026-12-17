@@ -83,10 +83,10 @@ def main():
         env={**os.environ,'INFERA_JIT':jit,'INFERA_CORE_STREAM':stream}
         with tempfile.TemporaryDirectory(prefix='infera-json-relation-') as d:
             file=Path(d)/'demo.infera'; file.write_text(program)
-            result=subprocess.run([str(binary),str(file)],input=':quit\n',text=True,
+            result=subprocess.run([str(binary),'query',str(file)],stdin=subprocess.DEVNULL,text=True,
                                   capture_output=True,cwd=d,env=env,timeout=30)
             assert result.returncode==0, result
-            assert not re.search(r'Error:|^false\.|depth limit',result.stdout,re.M),result.stdout+result.stderr
+            assert not re.search(r'Error:|^false\.|depth limit',result.stdout+result.stderr,re.M),result.stdout+result.stderr
             assert len(re.findall(r'^true\.$',result.stdout,re.M))==len(checks),result.stdout
             encoded=re.findall(r'^Codes = (.+)$',result.stdout,re.M)
             assert len(encoded)==len(values),result.stdout
@@ -101,7 +101,7 @@ def main():
             witness = (f'(refuted {term(original)} (observed '
                        f'[{quote(json.dumps(corrupted))}] [{term(corrupted)}]))')
             file.write_text(mutant + f'\n> verify_all json_sample json_roundtrip_failure {witness}?\n')
-            result = subprocess.run([str(binary), str(file)], input=':quit\n', text=True,
+            result = subprocess.run([str(binary), 'query', str(file)], stdin=subprocess.DEVNULL, text=True,
                                     capture_output=True, cwd=d, env=env, timeout=30)
             assert result.returncode == 0 and re.search(r'^true\.$', result.stdout, re.M), result
             print(json.dumps({'status':'ok','jit':jit,'stream':stream,

@@ -2,7 +2,7 @@
 # and 6x6 degree-ordered tour.
 # Exercises whole-clause JIT compilation, native choice-frame backtracking,
 # and cycle-free depth-first search.
-# Run: infera examples/knight_tour.infera
+# Run: infera query examples/knight_tour.infera
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls knight_tour/2 outside its currently verified modes.
 report : unsafe.

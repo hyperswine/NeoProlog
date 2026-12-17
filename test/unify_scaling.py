@@ -46,7 +46,7 @@ def run(query, jit):
         target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> " + query + "\n")
         start = time.perf_counter()
-        result = subprocess.run([binary, str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
+        result = subprocess.run([binary, "query", str(target)], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=600)
         return time.perf_counter() - start, result.stdout
 

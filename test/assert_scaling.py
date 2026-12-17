@@ -28,7 +28,7 @@ def run(n):
         target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> bench %d R?\n" % n)
         start = time.perf_counter()
-        result = subprocess.run([binary, str(target)], cwd=tmp, stdin=subprocess.DEVNULL,
+        result = subprocess.run([binary, "query", str(target)], cwd=tmp, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=120)
         elapsed = time.perf_counter() - start
         assert "R = %d" % (n * (n + 1) // 2) in result.stdout, result.stdout[-500:]

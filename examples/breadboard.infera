@@ -19,7 +19,7 @@
 #     The score is constrained before labeling, so branch-and-bound can reject
 #     expensive partial placements while searching a window.
 #
-# Run:  infera examples/breadboard.infera   (or `> emit (report rc)?` in the REPL)
+# Run:  infera query examples/breadboard.infera   (or `> emit (report rc)?` in the REPL)
 
 # Explicit acknowledgements of partiality or conservative proof gaps.
 # Proof gap: calls feasible/5 outside its currently verified modes.

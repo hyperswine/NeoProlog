@@ -149,8 +149,8 @@ def sample(case, engine, binary, args, directory, source, goal):
     path = Path(directory) / (case + suffix)
     if engine == "infera":
         path.write_text(source + "\n> " + goal + "?\n", encoding="utf-8")
-        command = [binary, str(path), "+RTS", "-N1", "-RTS"]
-        input_text = ":q\n"
+        command = [binary, "query", str(path)]
+        input_text = ""
     else:
         path.write_text(source, encoding="utf-8")
         if engine == "swipl":
@@ -160,6 +160,8 @@ def sample(case, engine, binary, args, directory, source, goal):
         input_text = ""
     environment = os.environ.copy()
     environment.update(INFERA_BENCH_CASE=case, INFERA_BENCH_ENGINE=engine, NO_COLOR="1")
+    if engine == "infera":
+        environment["GHCRTS"] = "-N1"
     start = time.perf_counter()
     result = subprocess.run(command, input=input_text, cwd=directory,
         env=environment, capture_output=True, text=True, timeout=args.timeout)

@@ -47,13 +47,31 @@ selects; build with `DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 ## Usage
 
 ```
-infera <file.infera>      # load a file, run its inline queries, drop into the REPL
-infera reg <file.infera>  # register a module in ./neoprolog.conf
-infera check <files...>    # parse and analyse files, report errors (exit 1 on failure)
-infera check --json <files...> # diagnostics and recursion verdicts for editors and tools
-infera check --json --stdin <file> # check source from stdin at this file's path
-infera --trace <file> ["query?"] # trace an explicit query, or the file's inline queries
+infera run FILE [ARGS...]     # call `main Args`; everything after FILE goes to the program
+infera query FILE [GOAL]      # run the file's inline queries, or GOAL
+infera check FILE...          # parse and analyse files, report problems, run nothing
+infera trace FILE [GOAL]      # like query, with Call/Exit/Redo/Fail events on stderr
+infera repl [FILE]            # the interactive prompt
+infera help [COMMAND]         # usage of every command, or of one
+infera --version
 ```
+
+`query` and `check` take `--json`; `query` takes `--limit N` (stop after N
+answers); `check --json --stdin PATH [--buffer SOURCE SNAPSHOT]...` checks an
+unsaved buffer for editors. Every command takes `--memory SIZE` (such as
+`512M` or `4G`; the default is three quarters of physical memory) and
+`--max-depth N`. Options may come before or after the file, except for `run`,
+where everything after the file belongs to the program. Answers go to stdout;
+diagnostics, errors and trace events go to stderr.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | success: `main` succeeded, the goal has an answer, `check` found no errors |
+| 1 | a negative result: `main` failed, the goal has no answer (or only undefined ones), `check` found errors |
+| 2 | no result: wrong usage, an unreadable file, a load error, a fault, or a search stopped by a limit |
+| N | `halt N` |
+
+`query FILE` without a goal exits 0 when every query ran, whatever the answers.
 
 `check` resolves imports and checks undefined predicates, call arities,
 declarations without matching clauses, and literal arguments that conflict
@@ -100,13 +118,13 @@ REPL: clauses end with `.`, queries with `?`.  Commands: `:load <file>`,
 `:trace <query?>`, `:quit`.
 
 ```
-cabal run infera -- examples/stdlib.infera
+cabal run infera -- repl examples/stdlib.infera
 ```
 
 `:trace member X [a, b]?` traces one REPL query. The CLI equivalent is
-`infera --trace examples/stdlib.infera "member X [a, b]?"`; omitting the query
-runs the file's inline queries. CLI events go to stderr and ordinary answers
-and output go to stdout. Runtime errors and incomplete searches exit nonzero.
+`infera trace examples/stdlib.infera "member X [a, b]"`; omitting the goal
+runs the file's inline queries. Events go to stderr and ordinary answers
+and output go to stdout. Runtime errors and incomplete searches exit 2.
 Events include `Call`, `Exit`, `Redo`, `Fail`, `Cut` and `Exception`, with
 activation frames and original source positions. Imported predicates retain
 their file identities; generated DCG/control code and ambiguous equal source
@@ -301,7 +319,7 @@ local qualification limits.
 [`json_relation.infera`](examples/json_relation.infera) demonstrates one
 `json Text Value` relation used to parse, generate, validate, extract a field
 by unification, and generate a finite family of documents. Run it with
-`infera examples/json_relation.infera`.
+`infera query examples/json_relation.infera`.
 
 [`8bitcpu.infera`](examples/8bitcpu.infera) demonstrates finite formal
 verification: 20 counterexample-based checks of an 8-bit CPU, relational ALU
@@ -390,7 +408,7 @@ and limits on every overlapping rectangular window. It uses the existing
 CLP(Z) solver; no new builtins are required.
 
 ```sh
-infera examples/minesweeper.infera
+infera query examples/minesweeper.infera
 ```
 
 ```prolog
@@ -419,7 +437,7 @@ enumeration, with acceptance checks for the 10x10 / 50-bomb case.
 ## Examples
 
 Classic problems, each in one commented file whose inline queries print the
-results (`infera examples/queens.infera`):
+results (`infera query examples/queens.infera`):
 
 | file | problem | technique |
 | --- | --- | --- |

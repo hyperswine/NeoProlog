@@ -61,12 +61,12 @@ def run(source, query, jit):
         target = Path(tmp) / "main.infera"
         target.write_text(source + "> " + query + "?\n")
         start = time.perf_counter()
-        result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
+        result = subprocess.run([binary, "query", str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         elapsed = time.perf_counter() - start
         lines = result.stdout.splitlines()
-        index = next(i for i, line in enumerate(lines) if line.startswith("Loaded "))
-        return lines[index + 2].strip(), elapsed
+        index = next(i for i, line in enumerate(lines) if line.startswith("> "))
+        return lines[index + 1].strip(), elapsed
 
 
 failures = []

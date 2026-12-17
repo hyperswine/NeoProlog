@@ -16,7 +16,7 @@
 # Everything that produces text is a DCG: a pure description of the output
 # that `emit` prints at the top level.  No predicate here is `unsafe`.
 #
-# Load: infera examples/jumpman.infera
+# Load: infera repl examples/jumpman.infera
 #   demo L, emit (verify L [1, 2, 4, 6])?     demo L, emit (play L [2, 4, 6])?
 #   demo L, emit (routes L)?                  demo L, emit (best L)?
 #   emit (show_level 7 42)?                   once (generate 8 7 L), emit (routes L)?

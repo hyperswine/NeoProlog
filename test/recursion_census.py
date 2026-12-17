@@ -2,6 +2,7 @@
 """Keep shipped std modules and examples explicit about unproven recursion."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -16,7 +17,7 @@ def main():
     files = sorted(ROOT.glob('std/*.infera')) + sorted(ROOT.glob('examples/*.infera'))
     count = 0
     for path in files:
-        result = subprocess.run([binary, 'check', '--json', str(path), '+RTS', '-N1', '-RTS'],
+        result = subprocess.run([binary, 'check', '--json', str(path)], env=dict(os.environ, GHCRTS='-N1'),
                                 text=True, capture_output=True, cwd=ROOT, timeout=60)
         report = json.loads(result.stdout)
         failures = [d for d in report['diagnostics'] if d['code'] == 'partial-recursion']

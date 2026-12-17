@@ -1,5 +1,6 @@
 """Exercise the real compiler CLI contract, including imported locations."""
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -84,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     imported.write_text("item a.\nitem b.\n")
     target = root / "reflect.infera"
     target.write_text('<- import "lib#test".\n> findall X (clause (lib:item X) true) Result?\n')
-    reflected = subprocess.run([binary, str(target)], input=":sig functor\n:quit\n",
+    reflected = subprocess.run([binary, "repl", str(target)], input=":sig functor\n:quit\n",
                                cwd=root, capture_output=True, text=True, timeout=20)
     assert reflected.returncode == 0 and "Result = [a, b]" in reflected.stdout, reflected
     assert "functor : semidet" in reflected.stdout, reflected
@@ -98,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert rows[0]["file"] == str(imported), rows
 
     result = subprocess.run([binary, "check", "--json"], capture_output=True, text=True)
-    assert result.returncode != 0 and "Usage:" in result.stderr, result
+    assert result.returncode == 2 and "Usage:" in result.stderr, result
     print("CLI diagnostics acceptance passed")
 
     # 3.x still reads the 2.x extension, and says so once for each file. A
@@ -150,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     for args in [["--stdin"], ["--stdin", str(target), "--buffer", str(imported)]]:
         result = subprocess.run([binary, "check", "--json", *args], input="new.\n",
                                 capture_output=True, text=True)
-        assert result.returncode == 1 and "Usage:" in result.stderr, result
+        assert result.returncode == 2 and "Usage:" in result.stderr, result
     print("Live-buffer diagnostics acceptance passed")
 
     # The tracing consumer uses the same answer stream. Events are opt-in and
@@ -158,54 +159,57 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     traced_file = root / "trace.infera"
     traced_source = "<- notable.\nroot X <- choose X.\nchoose a.\nchoose b.\n"
     traced_file.write_text(traced_source + "> root X?\n")
-    for arguments in [["--trace", str(traced_file), "root X?"],
-                      ["--trace", str(traced_file)]]:
+    for arguments in [["trace", str(traced_file), "root X?"],
+                      ["trace", str(traced_file), "root X"],
+                      ["trace", str(traced_file)]]:
         result = subprocess.run([binary, *arguments], cwd=root, capture_output=True,
                                 text=True, timeout=20)
         assert result.returncode == 0, result
-        assert result.stdout.splitlines() == ["X = a", "X = b"], result
+        labels = [] if len(arguments) == 3 else ["> root X"]
+        assert result.stdout.splitlines() == labels + ["X = a", "X = b"], result
         for port in ["Call", "Exit", "Redo"]:
             assert port in result.stderr, result
         assert str(traced_file) in result.stderr and "root/1" in result.stderr, result
         assert "Call" not in result.stdout, result
 
-    result = subprocess.run([binary], cwd=root,
+    result = subprocess.run([binary, "repl"], cwd=root,
                             input=f":load {traced_file}\n:trace root X?\n:quit\n",
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and "Call root" in result.stdout, result
     assert "Exit root" in result.stdout and "X = a" in result.stdout and "X = b" in result.stdout, result
-    result = subprocess.run([binary], cwd=root,
+    result = subprocess.run([binary, "repl"], cwd=root,
                             input="p a.\np b.\n:trace p X?\n:quit\n",
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and "<repl>:" in result.stdout, result
     assert "X = a" in result.stdout and "X = b" in result.stdout, result
 
     traced_file.write_text("<- notable.\nouter <- inner.\ninner <-\n  X is 1 / 0.\n")
-    result = subprocess.run([binary, "--trace", str(traced_file), "outer?"], cwd=root,
+    result = subprocess.run([binary, "trace", str(traced_file), "outer?"], cwd=root,
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 1 and "Exception" in result.stderr, result
+    assert result.returncode == 2 and "Exception" in result.stderr, result
     assert "division by zero" in result.stderr and f"{traced_file}:4:" in result.stderr, result
     assert "outer/0" in result.stderr and "inner/0" in result.stderr, result
     assert result.stdout == "", result
     imported.write_text("greet <-\n  X is 1 / 0.\n")
     traced_file.write_text('<- import "lib#test".\n> lib:greet?\n')
-    result = subprocess.run([binary, "--trace", str(traced_file)], cwd=root,
+    result = subprocess.run([binary, "trace", str(traced_file)], cwd=root,
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 1 and f"{imported}:2:" in result.stderr, result
+    assert result.returncode == 2 and f"{imported}:2:" in result.stderr, result
     imported.write_text("greet : table.\ngreet <- helper.\nhelper <-\n  X is 1 / 0.\n")
-    result = subprocess.run([binary, "--trace", str(traced_file)], cwd=root,
+    result = subprocess.run([binary, "trace", str(traced_file)], cwd=root,
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 1 and f"{imported}:4:" in result.stderr, result
+    assert result.returncode == 2 and f"{imported}:4:" in result.stderr, result
     assert "lib:helper/0" in result.stderr and "lib:greet/0" in result.stderr, result
 
     traced_file.write_text("p a.\n")
-    result = subprocess.run([binary, "--trace", str(traced_file)], cwd=root,
+    # A file without queries has nothing to run, which is not an error.
+    result = subprocess.run([binary, "trace", str(traced_file)], cwd=root,
                             capture_output=True, text=True, timeout=20)
-    assert result.returncode == 1 and "No inline query" in result.stderr, result
-    for arguments in [["--trace"], ["--trace", str(traced_file), "p X?", "extra"]]:
+    assert result.returncode == 0 and result.stdout == "" and result.stderr == "", result
+    for arguments in [["trace"], ["trace", str(traced_file), "p X?", "extra"]]:
         result = subprocess.run([binary, *arguments], cwd=root, capture_output=True,
                                 text=True, timeout=20)
-        assert result.returncode == 1 and "Usage:" in result.stderr, result
+        assert result.returncode == 2 and "Usage:" in result.stderr, result
     print("Trace CLI, REPL and located runtime-error acceptance passed")
 
     # DCG newline helpers and flags-only dynamic declarations are current syntax.
@@ -279,7 +283,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
             "a waiting writer is never overtaken forever"],
     }
     for name, expected in classics.items():
-        result = subprocess.run([binary, str(examples / name)], cwd=examples.parent, input="",
+        result = subprocess.run([binary, "query", str(examples / name)], cwd=examples.parent, input="",
                                 capture_output=True, text=True, timeout=120)
         output = result.stdout + result.stderr
         assert result.returncode == 0 and "Error" not in output and "raised an error" not in output, (name, result)
@@ -298,7 +302,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and not [d for d in json.loads(result.stdout)["diagnostics"]
                                           if d["severity"] == "error"], result
-    result = subprocess.run([binary, str(portable)], cwd=project, input="",
+    result = subprocess.run([binary, "query", str(portable)], cwd=project, input="",
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and "R = 24" in result.stdout, result
 
@@ -317,10 +321,90 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     assert key.startswith("facts#")
     fresh = project / "fresh.infera"
     fresh.write_text(f'<- import "{key}".\n> facts:factorial 5 Result?\n')
-    result = subprocess.run([binary, str(fresh)], cwd=project, input="",
+    result = subprocess.run([binary, "query", str(fresh)], cwd=project, input="",
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0 and "Result = 120" in result.stdout, result
     print("DCG newline, dynamic declaration and portable module acceptance passed")
+
+    # The command line of the 3.0 plan, section 3.1: commands, options and
+    # exit statuses (0 success, 1 a negative result, 2 no result).
+    def cli(*arguments, stdin=""):
+        return subprocess.run([binary, *arguments], cwd=root, input=stdin,
+                              capture_output=True, text=True, timeout=20)
+
+    queries = root / "queries.infera"
+    queries.write_text("edge a b.\nedge b c.\nnat 0.\nnat N <- nat M, N is M + 1.\nnat : notable.\n"
+                       "> edge a X?\n> edge c X?\n")
+    result = cli("query", str(queries))
+    assert result.returncode == 0 and result.stdout.splitlines() == ["> edge a X", "X = b", "> edge c X", "false."], result
+    assert result.stderr == "", result
+    for goal, status, out in [("edge a X", 0, ["X = b"]), ("edge c X", 1, ["false."]),
+                              ("edge a X?", 0, ["X = b"]), ("X is 1 / 0", 2, [])]:
+        result = cli("query", str(queries), goal)
+        assert result.returncode == status and result.stdout.splitlines() == out, (goal, result)
+    assert "division by zero" in cli("query", str(queries), "X is 1 / 0").stderr
+    # Options may follow the file; --limit stops an endless generator.
+    result = cli("query", str(queries), "nat N", "--limit", "3")
+    assert result.returncode == 0 and result.stdout.splitlines() == ["N = 0", "N = 1", "N = 2"], result
+    result = cli("query", "--json", "--limit=1", str(queries), "nat N")
+    assert result.returncode == 0, result
+    assert json.loads(result.stdout) == {"queries": [{
+        "goal": "nat N", "answers": [{"bindings": {"N": "0"}, "constraints": [], "output": "", "undefined": False}],
+        "errors": [], "limited": True, "incomplete": False}]}, result
+    result = cli("query", "--json", str(queries))
+    assert [q["goal"] for q in json.loads(result.stdout)["queries"]] == ["edge a X", "edge c X"], result
+    # A search stopped by the depth limit has no result.
+    result = cli("query", "--max-depth", "5", str(queries), "nat 10")
+    assert result.returncode == 2 and "depth limit" in result.stderr, result
+    # Running out of memory is reported and is no result.
+    heavy = root / "heavy.infera"
+    heavy.write_text("<- notable.\ngrow 0 [].\ngrow N [N | T] <- N > 0, M is N - 1, grow M T.\n")
+    result = cli("query", "--memory", "32M", str(heavy), "grow 5000000 L, length L N")
+    assert result.returncode == 2 and "out of memory" in result.stderr, result
+    # Undefined answers are not answers.
+    undefined = root / "undefined.infera"
+    undefined.write_text("p : table.\np <- not p.\n")
+    result = cli("query", str(undefined), "p")
+    assert result.returncode == 1 and "undefined" in result.stdout, result
+    # A program receives every argument after its file, +RTS included.
+    echo = root / "echo.infera"
+    echo.write_text("main : io.\nmain Args -> say (wr Args).\n")
+    result = cli("run", str(echo), "a", "+RTS", "-s", "-RTS", "--json")
+    assert result.returncode == 0 and result.stdout == '["a", "+RTS", "-s", "-RTS", "--json"]', result
+    result = cli("run", "--memory", "1G", str(echo))
+    assert result.returncode == 0 and result.stdout == "[]", result
+    # Wrong usage, unreadable files and old forms: status 2 and a hint on stderr.
+    for arguments, hint in [((), "no command"), (("frobnicate",), "unknown command"),
+                            ((str(queries),), "infera query"), (("--trace", str(queries)), "infera trace"),
+                            (("query", "--bogus", str(queries)), "unknown option --bogus"),
+                            (("query", str(queries), "--limit", "0"), "positive"),
+                            (("query", "--memory", "lots", str(queries)), "not a size"),
+                            (("query", str(queries), "a", "b"), "one GOAL"),
+                            (("query", str(root / "missing.infera")), "cannot read"),
+                            (("check", str(root / "missing.infera")), "cannot read"),
+                            (("run", str(root / "missing.infera")), "cannot read"),
+                            (("repl", "a", "b"), "one FILE"), (("help", "nothing"), "no command")]:
+        result = cli(*arguments)
+        assert result.returncode == 2 and hint in result.stderr and result.stdout == "", (arguments, result)
+    # Help and the version go to stdout.
+    for arguments, text in [(("help",), "Usage: infera COMMAND"), (("--help",), "Commands:"),
+                            (("help", "query"), "--limit N"), (("query", "--help"), "--limit N"),
+                            (("check", "-h"), "--stdin PATH"), (("--version",), "infera ")]:
+        result = cli(*arguments)
+        assert result.returncode == 0 and text in result.stdout and result.stderr == "", (arguments, result)
+    # check: unchanged statuses for findings, and options after the files.
+    broken = root / "broken.infera"
+    broken.write_text("p <- missing.\n")
+    result = cli("check", str(broken), "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["diagnostics"], result
+    # The prompt shows its banner and keeps history in the state directory.
+    state = root / "state"
+    result = subprocess.run([binary, "repl"], cwd=root, input="p 1.\np X?\n:quit\n",
+                            capture_output=True, text=True, timeout=20,
+                            env=dict(os.environ, XDG_STATE_HOME=str(state)))
+    assert result.returncode == 0 and "Infera " in result.stdout and "X = 1" in result.stdout, result
+    assert (state / "infera" / "history").exists() and not (root / ".infera_history").exists(), result
+    print("Command line and exit status acceptance passed")
 
     # Well-founded CLI reporting (docs/2026-12-08-WELL-FOUNDED.md, "Not done").
     def wf_check(name, source, stdin=False):

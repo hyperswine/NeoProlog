@@ -1,7 +1,7 @@
 # Mastermind Codebreaker: 4-peg codes over 6 colors (1..6).
 # Given a history of guesses and (ExactBulls, ColorCows) feedback clues,
 # finds all consistent secret codes and verifies unique deduction.
-# Run: infera examples/mastermind.infera
+# Run: infera query examples/mastermind.infera
 <- notable.
 
 color 1.

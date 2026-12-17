@@ -1,7 +1,7 @@
 # Triangle Peg Solitaire on the 4-row, 10-hole triangular board.
 # Jump one peg over an adjacent peg into an empty hole, removing the jumped
 # peg, until only a single peg remains on the board (8 jumps from 9 pegs).
-# Run: infera examples/peg_solitaire.infera
+# Run: infera query examples/peg_solitaire.infera
 <- notable.
 
 # Directed jump lines (From, Over, To) on the 4-row, 10-hole triangle:

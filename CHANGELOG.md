@@ -13,8 +13,30 @@ Releases before 3.0 are described on
 | 2.x | 3.0 |
 | --- | --- |
 | `foo.nprolog` | `foo.infera`; 3.x still reads the old name, with a warning |
+| `infera FILE` (queries, then the prompt) | `infera query FILE` for the queries, `infera repl FILE` for the prompt |
+| `infera` (the prompt) | `infera repl` |
+| `infera --trace FILE "goal?"` | `infera trace FILE "goal"` |
+| `infera FILE +RTS -M4g -RTS` | `infera query --memory 4G FILE`; `GHCRTS=-M4g` still works |
+| `INFERA_MAX_DEPTH=N infera ...` | `infera query --max-depth N ...` |
+| `run FILE a +RTS -s` gave `-s` to the runtime | the program receives `+RTS` and `-s` like any other argument |
+| a query that failed or faulted in a file exited 0 | exit 1 (no answer) or 2 (no result) when a goal is given; see the table below |
+| errors, `false.` and depth messages mixed on stdout | answers and `false.` on stdout, everything else on stderr |
+| `.infera_history` in the current folder | `$XDG_STATE_HOME/infera/history` (`~/.local/state/infera/history`) |
 
 ### Changed
+
+- **The command line** is `run`, `query`, `check`, `trace`, `repl` and `help`,
+  with one option parser: options may follow the file (except for `run`), and
+  an unknown option or command is an error with status 2. `query` takes
+  `--json` and `--limit N`; every command takes `--memory SIZE` and
+  `--max-depth N`. `--version` prints the version.
+- **Exit statuses** are the same for every command: 0 success, 1 a negative
+  result (no answer, only undefined answers, `main` failed, `check` found
+  errors), 2 no result (wrong usage, an unreadable file, a load error, a fault,
+  or a search stopped by the depth or memory limit), N for `halt N`. Running
+  out of memory now exits 2 with one `Error:` line, where the runtime used to
+  exit 251 and suggest `+RTS -M`.
+- **The banner** appears only in `repl`.
 
 - **The repository is `hyperswine/infera`**, was `hyperswine/NeoProlog`. GitHub
   redirects links, clones and downloads. The documentation site does not

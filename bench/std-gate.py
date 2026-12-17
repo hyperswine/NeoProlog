@@ -96,9 +96,9 @@ SWI_EXTRA = {
 }
 
 
-def run(cmd, stdin, cwd, timeout):
+def run(cmd, stdin, cwd, timeout, env=None):
     start = time.perf_counter()
-    p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, cwd=cwd, timeout=timeout)
+    p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
     return time.perf_counter() - start, p
 
 
@@ -107,8 +107,8 @@ def infera(binary, dirpath, name, clauses, goal, runs):
     path.write_text(INFERA_COMMON + clauses + "\nbench R <- " + goal + ".\n> bench R?\n")
     samples, answer = [], None
     for _ in range(runs + 1):
-        t, p = run([binary, str(path), "+RTS", "-N1", "-RTS"], ":q\n", dirpath, 300)
-        lines = [l for l in p.stdout.splitlines() if l.startswith(("R = ", "Error", "false"))]
+        t, p = run([binary, "query", str(path)], "", dirpath, 300, env=dict(os.environ, GHCRTS="-N1"))
+        lines = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith(("R = ", "Error", "false"))]
         got = lines[-1] if lines else p.stdout[-200:]
         answer = answer or got
         if got != answer or not got.startswith("R = "):

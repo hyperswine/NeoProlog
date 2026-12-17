@@ -47,8 +47,9 @@ cabal install        # puts `infera` into ~/.cabal/bin or ~/.local/bin</code></p
 <div class="note">If linking fails on macOS with <code>tapi error: malformed file … unknown architecture</code>, your Command Line Tools SDK is newer than the linker Xcode selects. Build with <code>DEVELOPER_DIR=/Library/Developer/CommandLineTools cabal build</code>.</div>
 
 <h2 id="check">Check it works <a class="anchor" href="#check">#</a></h2>
-<pre><code>infera examples/stdlib.infera     # loads the file, runs its inline queries, opens the REPL
-infera check examples/*.infera    # parse and analyse without running</code></pre>
+<pre><code>infera query examples/stdlib.infera   # loads the file and runs its inline queries
+infera repl examples/stdlib.infera    # the same file at the prompt
+infera check examples/*.infera        # parse and analyse without running</code></pre>
 
 <h2 id="editor">Editor <a class="anchor" href="#editor">#</a></h2>
 <p>A VS Code extension with a language server ships in the repository; see <a href="editor.html">Editor support</a>.</p>

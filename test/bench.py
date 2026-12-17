@@ -6,6 +6,7 @@ Use --breadboard FILE to benchmark a saved version of that model.
 import argparse
 import ast
 import json
+import os
 from pathlib import Path
 import statistics
 import re
@@ -99,12 +100,13 @@ with tempfile.TemporaryDirectory(prefix="infera-bench-") as directory:
         for _ in range(args.runs):
             start = time.perf_counter()
             try:
-                result = subprocess.run([str(binary), str(target), "+RTS", "-N1", "-RTS"],
-                    input=":quit\n", capture_output=True, text=True, timeout=args.timeout, cwd=directory)
+                result = subprocess.run([str(binary), "query", str(target)],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=args.timeout, cwd=directory,
+                    env=dict(os.environ, GHCRTS="-N1"))
             except subprocess.TimeoutExpired:
                 status = "timeout"
                 break
-            if result.returncode or "Error:" in result.stdout or "Search depth limit" in result.stdout:
+            if result.returncode or "Error:" in result.stdout + result.stderr or "Search depth limit" in result.stdout + result.stderr:
                 status = "error"
                 print(json.dumps({"case": name, "status": status,
                     "stdout": result.stdout[-1500:], "stderr": result.stderr[-1500:]}), flush=True)

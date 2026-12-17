@@ -31,16 +31,28 @@
   </nav></aside>
   <main class="content">
 <h1>REPL, CLI and modules</h1>
-<p class="lead">The <code>infera</code> executable is a REPL, a file loader, a checker and the module registry tool.</p>
+<p class="lead">The <code>infera</code> executable runs programs and queries, checks files, traces searches and opens the REPL.</p>
 
 <h2 id="cli" data-dash="Guide:Command line">Command line <a class="anchor" href="#cli">#</a></h2>
 <table>
 <tr><th>Command</th><th>Meaning</th></tr>
-<tr><td id="cli-file" data-dash="Command:infera FILE"><code>infera FILE</code></td><td>load a file, run its inline <code>&gt;</code> queries, then start the REPL</td></tr>
+<tr><td id="cli-run" data-dash="Command:infera run"><code>infera run FILE [ARGS…]</code></td><td>call <code>main Args</code> with every argument after the file, <code>+RTS</code> included; inline queries are not run</td></tr>
+<tr><td id="cli-query" data-dash="Command:infera query"><code>infera query FILE [GOAL]</code></td><td>run the file's inline <code>&gt;</code> queries, or GOAL (the closing <code>?</code> may be left out); <code>--limit N</code> stops after N answers, <code>--json</code> prints one JSON object</td></tr>
+<tr><td id="cli-trace" data-dash="Command:infera trace"><code>infera trace FILE [GOAL]</code></td><td>like <code>query</code>, with <code>Call</code>, <code>Exit</code>, <code>Redo</code>, <code>Fail</code>, <code>Cut</code> and <code>Exception</code> events on stderr</td></tr>
+<tr><td id="cli-repl" data-dash="Command:infera repl"><code>infera repl [FILE]</code></td><td>the interactive prompt; history is kept in the user's state directory</td></tr>
+<tr><td id="cli-help" data-dash="Command:infera help"><code>infera help [COMMAND]</code></td><td>usage of every command, or of one; <code>--help</code> after any command does the same</td></tr>
 <tr><td id="cli-check" data-dash="Command:infera check"><code>infera check FILE…</code></td><td>parse, resolve imports, and check undefined calls, arities, declarations and literal sort conflicts; warnings for singletons (<code>singleton-variable</code>, clauses only: query variables are answers), conflicting flags (<code>conflicting-flags</code>), unreachable heads (<code>head-sort-mismatch</code>) and clauses for a builtin's name and arity, which never run (<code>shadowed-builtin</code>); exit status 1 on errors, 0 for warnings alone</td></tr>
 <tr><td><code>infera check --json FILE…</code></td><td>emit <code>{"diagnostics": [...], "predicates": [...]}</code>: diagnostics with file, severity, code, message and zero-based UTF-16 ranges (semantic ranges cover the containing source item), and for each predicate its file, name, arity, zero-based line and recursion verdict (<code>total</code>, <code>unproven</code>, <code>reactive</code> or <code>not-recursive</code>, with the condition or the reason)</td></tr>
 <tr><td><code>infera check --json --stdin FILE</code></td><td>check stdin as unsaved source at the original file path; optional <code>--buffer SOURCE SNAPSHOT</code> arguments override imported source from temporary snapshots without writing the original files</td></tr>
 <tr><td id="cli-reg" data-dash="Command:infera reg"><code>infera reg FILE…</code></td><td>register files as modules in <code>./neoprolog.conf</code></td></tr>
+</table>
+<p>Every command takes <code>--memory SIZE</code> (such as <code>512M</code> or <code>4G</code>; the default is three quarters of physical memory) and <code>--max-depth N</code>. Options may come before or after the file, except for <code>run</code>, where everything after the file belongs to the program. Answers go to stdout; diagnostics, errors and trace events go to stderr.</p>
+<table>
+<tr><th>Exit status</th><th>Meaning</th></tr>
+<tr><td><code>0</code></td><td>success: <code>main</code> succeeded, the goal has an answer, <code>check</code> found no errors; <code>query FILE</code> without a goal when every query ran</td></tr>
+<tr><td><code>1</code></td><td>a negative result: <code>main</code> failed, the goal has no answer or only undefined ones, <code>check</code> found errors</td></tr>
+<tr><td><code>2</code></td><td>no result: wrong usage, an unreadable file, a load error, a fault, or a search stopped by a limit</td></tr>
+<tr><td><code>N</code></td><td><code>halt N</code></td></tr>
 </table>
 <p>Colours are used only when standard output is a terminal and <code>NO_COLOR</code> is unset, so the output is safe to pipe.</p>
 

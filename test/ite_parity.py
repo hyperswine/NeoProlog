@@ -24,7 +24,7 @@ def run(query, jit):
     with tempfile.TemporaryDirectory(prefix="infera-ite-") as tmp:
         target = Path(tmp) / "main.infera"
         target.write_text(PROGRAM + "> " + query + "?\n")
-        result = subprocess.run([binary, str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
+        result = subprocess.run([binary, "query", str(target)], cwd=tmp, env=dict(os.environ, INFERA_JIT=jit),
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         lines = (result.stdout + result.stderr).splitlines()
         index = next(i for i, line in enumerate(lines) if line.startswith("> " + query.split()[0]))

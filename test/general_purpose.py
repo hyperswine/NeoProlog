@@ -14,8 +14,8 @@ class Tests:
     def execute(self, source, *args, code=0, stdin='', run=True, timeout=15):
         self.n += 1
         p = self.dir / f'test{self.n}.infera'; p.write_text(source)
-        result = subprocess.run([str(self.binary), *(['run'] if run else []), str(p), *args],
-                                input=stdin if run else ':quit\n', text=True, capture_output=True,
+        result = subprocess.run([str(self.binary), 'run' if run else 'query', str(p), *args],
+                                input=stdin, text=True, capture_output=True,
                                 cwd=self.dir, env=self.env, timeout=timeout)
         require(result.returncode == code, (source,result.returncode,result.stdout,result.stderr))
         return result
@@ -79,7 +79,7 @@ def library(t):
     t.pure('<- import "std/str".','join ["a","b","c"] "," Result','"a,b,c"')
     t.pure('<- import "std/str".','trim " \t abc \n" Result','"abc"')
     t.n+=1
-    shown=subprocess.run([str(t.binary)],input=':sig seq\n:sig str_concat\n:sig copy_term_nat\n:quit\n',text=True,capture_output=True,cwd=t.dir,env=t.env)
+    shown=subprocess.run([str(t.binary),'repl'],input=':sig seq\n:sig str_concat\n:sig copy_term_nat\n:quit\n',text=True,capture_output=True,cwd=t.dir,env=t.env)
     require(all(name+' :' in shown.stdout for name in ['seq','str_concat','copy_term_nat']),shown)
     t.check('bad Bag <- bagof X (write X) Bag.\n', True)
     t.check('bad Bag <- setof X (Y ^ (missing X Y)) Bag.\n', True)
