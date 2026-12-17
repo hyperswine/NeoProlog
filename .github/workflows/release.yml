@@ -50,8 +50,13 @@ jobs:
           python3 test/cli.py "$infera_binary"
           package_version="$(awk '/^version:/ { print $2 }' infera.cabal)"
           test "$("$infera_binary" --version)" = "infera $package_version"
+          # Intent: a v<version>-beta tag marks the same package version as a
+          # beta release, so strip only that suffix before comparing with
+          # infera.cabal. Any other suffix (v2.7.0-rc1, v2.7.0-beta.1) still
+          # fails the comparison, so a mistyped tag cannot publish.
           if [[ "$RELEASE_TAG" == v* ]]; then
-            test "$package_version" = "${RELEASE_TAG#v}"
+            release_version="${RELEASE_TAG#v}"
+            test "$package_version" = "${release_version%-beta}"
           fi
           echo "INFERA_BIN=$infera_binary" >> "$GITHUB_ENV"
       - name: Sign macOS executable
@@ -109,5 +114,8 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          # Intent: publish -beta tags as pre-releases so a beta does not
+          # replace the current stable release as GitHub's "Latest".
+          prerelease: ${{ endsWith(env.RELEASE_TAG, '-beta') }}
           files: artifacts/**/*
           generate_release_notes: true
