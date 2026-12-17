@@ -110,6 +110,10 @@ Releases before 3.0 are described on
 
 ### Removed
 
+- The public Haskell library. Its modules are now the private sublibrary
+  `infera:internal`, which only this package's executable, tests and
+  benchmarks use.
+
 - `false`, `all_distinct`, `labeling`, `memberchk` and `dif`, which repeated
   `fail`, `all_different`, `label`, `once (member ..)` and `!=`. Each is an
   error naming its replacement (`removed-name` in `check`), and the names are
