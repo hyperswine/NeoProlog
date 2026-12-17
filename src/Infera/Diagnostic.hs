@@ -49,7 +49,9 @@ data PredicateFact = PredicateFact
   { factSpan :: SourceSpan,
     factKey :: PredKey,
     factUnsafeReason :: String,
-    factVerdict :: Verdict
+    factVerdict :: Verdict,
+    -- | Whether calls to the predicate are tabled.
+    factTabled :: Bool
   }
 
 checkFileReport :: FilePath -> IO ([Diagnostic], [PredicateFact])
@@ -85,7 +87,7 @@ predicateFacts items = predicateFactsWith (analyse items) items
 
 predicateFactsWith :: Analysis -> [LocatedTopLevel] -> [PredicateFact]
 predicateFactsWith (Analysis prog found) items =
-  [ PredicateFact loc key (unsafeReason key verdict) verdict
+  [ PredicateFact loc key (unsafeReason key verdict) verdict (maybe False (predIsTabled prog) (lookupPred key prog))
   | (key, loc) <- Map.toList firstClauses,
     take 5 (spanFile loc) /= "<std/",
     Just verdict <- [Map.lookup key found]
@@ -518,6 +520,7 @@ reportJSON ds facts =
             ++ ",\"line\":" ++ show (max 0 (spanLine loc - 1))
             ++ ",\"recursion\":" ++ jsonString (verdictStatus (factVerdict f))
             ++ ",\"unsafeReason\":" ++ jsonString (factUnsafeReason f)
+            ++ ",\"tabled\":" ++ (if factTabled f then "true" else "false")
             ++ ",\"verdict\":" ++ jsonString (renderVerdict (factVerdict f)) ++ "}"
 
 diagnosticsJSON :: [Diagnostic] -> String

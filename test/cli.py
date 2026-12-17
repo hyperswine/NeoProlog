@@ -136,6 +136,14 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     result = subprocess.run([binary, "check", "--json", "--stdin", str(new_file)], input="new.\n",
                             cwd=root, capture_output=True, text=True)
     assert result.returncode == 0 and not new_file.exists(), result
+    # The frozen tabling rule, reported per predicate: left recursion with no
+    # termination proof is tabled, list descent is not, and flags win.
+    tabling = "edge a b.\nedge b a.\npath X Y <- path X Z, edge Z Y.\npath X Y <- edge X Y.\n" \
+        "len [] 0.\nlen [_ | T] N <- len T M, N is M + 1.\nwalk : notable.\nwalk X <- edge X Y, walk Y.\n"
+    result = subprocess.run([binary, "check", "--json", "--stdin", str(root / "tabling.infera")], input=tabling,
+                            cwd=root, capture_output=True, text=True)
+    tabled = {p["name"]: p["tabled"] for p in json.loads(result.stdout)["predicates"]}
+    assert tabled == {"edge": False, "path": True, "len": False, "walk": False}, (tabled, result.stderr)
     imported.write_text("greet.\n")
     snapshot = root / "snapshot with spaces"
     snapshot.write_text("greet <- missing.\n")

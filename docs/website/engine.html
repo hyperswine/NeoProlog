@@ -54,9 +54,11 @@ fib <span class="v">N</span> <span class="v">F</span> <span class="k">&lt;-</spa
 <p>Tabling is <strong>on by default</strong> for predicates that are</p>
 <ul>
   <li>recursive (they can reach themselves through calls),</li>
-  <li>pure (no <code>write</code>/<code>nl</code>, directly or transitively), and</li>
-  <li>not merely structurally recursive: predicates whose every recursive call (also through mutual recursion) passes a proper subterm of a head argument, including one a body unification exposes (list and tree walkers such as <code>length</code> or <code>append</code>, and grammar rules that recurse after consuming input) always terminate when parsing and would only pay for their tables. A left-recursive grammar rule passes its input unchanged and stays tabled.</li>
+  <li>pure (no output, directly or transitively),</li>
+  <li>not declared <code>table</code> or <code>notable</code>, by themselves or a file default, and</li>
+  <li>without a termination proof from the 3.0 prover (<a href="../2026-11-16-TOTAL-RECURSION.md">total recursion</a>): structural descent such as <code>length</code> or <code>append</code>, bounded integer counters, lexicographic descent and mutual size-change proofs run untabled. Finite-domain Datalog recursion stays tabled.</li>
 </ul>
+<p>This rule is frozen for 3.x: a better prover may improve diagnostics but will not change which predicates are tabled, because tabling removes repeated answers. <code>infera check --json</code> reports <code>tabled</code> for each predicate, and <code>:sig</code> in the REPL shows it.</p>
 <p>Control it with <code>name : table …</code> / <code>name : notable.</code> per predicate, or <code>&lt;- table.</code> / <code>&lt;- notable.</code> as the file default.</p>
 <div class="note">A tabled call collects <em>all</em> its answers before continuing, so a predicate with infinitely many answers (a generator like <code>nat</code>) must be declared <code>notable</code>. Otherwise the fixpoint never completes and runs until memory is exhausted. Calls whose arguments carry CLP(Z) constraints, and answers that would carry constraints, are evaluated without tabling.</div>
 

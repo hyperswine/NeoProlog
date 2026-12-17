@@ -101,6 +101,9 @@ Releases before 3.0 are described on
 
 ### Added
 
+- `check --json` reports `tabled` for each predicate. The tabling rule is
+  written down in the README and frozen for 3.x.
+
 - `scripts/convert-to-3.py` converts 2.x programs: extensions, imports and
   qualified names, aliases for imported standard names, removed names, and
   `unsafe` split into `partial` and `unsafe` as `infera check` reports them.

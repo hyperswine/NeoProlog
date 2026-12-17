@@ -249,10 +249,15 @@ as division by zero is. Infinities are numbers.
   a call only tries clauses compatible with its bound arguments.  Disable with
   `noindex` or `<- noindex.`.
 * **Tabling** (linear tabling with fixpoint iteration) memoises calls by
-  variant. It defaults on for recursive pure predicates without a verified
-  termination measure. Structural descent, bounded integer counters,
-  lexicographic descent and mutual size-change proofs run untabled.
-  Finite-domain Datalog recursion remains tabled. Force memoisation with
+  variant. **The rule, frozen in 3.x:** a predicate is tabled when it is
+  recursive, pure (no output, directly or through calls), carries neither
+  `table` nor `notable` (nor a file default), and the 3.0 termination prover
+  finds no measure for it ([total recursion](docs/2026-11-16-TOTAL-RECURSION.md):
+  structural descent, bounded integer counters, lexicographic descent, mutual
+  size-change). Finite-domain Datalog recursion remains tabled. A later prover
+  may improve diagnostics but not this choice, since tabling removes repeated
+  answers. `check --json` gives each predicate's `tabled`, and `:sig` in the
+  REPL shows it. Force memoisation with
   `table` (for example `fib : table.`), or disable it with `notable` /
   `<- notable.`. Untabled finite searches preserve duplicate answers;
   explicit tables deduplicate them. An infinite generator needs `notable`
