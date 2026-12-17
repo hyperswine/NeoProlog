@@ -28,7 +28,7 @@ def main():
         stage = Path(tmp) / name
         stage.mkdir()
         shutil.copy2(binary, stage / 'infera')
-        for item in ('README.md', 'LICENSE', 'infera.conf', 'examples', 'docs'):
+        for item in ('README.md', 'LICENSE', 'examples', 'docs'):
             source = ROOT / item
             if source.is_dir():
                 shutil.copytree(source, stage / item,
