@@ -96,9 +96,9 @@ scored answer = do
   pure (cost, coordinates ps)
 
 -- Standard acceptance queries are ground. Compare all public bindings,
--- residuals and ordered output while ignoring internal answer-name maps.
-observations :: QuerySummary -> [([(String, Term)], [String], [OutputEvent])]
-observations = map (\answer -> (answerBindings answer, answerResiduals answer, answerOutput answer)) . summaryAnswers
+-- residuals while ignoring internal answer-name maps.
+observations :: QuerySummary -> [([(String, Term)], [String])]
+observations = map (\answer -> (answerBindings answer, answerResiduals answer)) . summaryAnswers
 
 groundAnswer :: Answer -> PropertyT IO ()
 groundAnswer answer = forM_ (answerBindings answer) $ \(_, term) -> termVars term === []

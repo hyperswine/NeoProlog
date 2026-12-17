@@ -66,13 +66,9 @@ visitGoals visit base = mapM_ goal
       GAssoc _ ps fallback -> patterns ps >> goals fallback
       GCheck _ p -> pattern p
       GNote p -> pattern p
-      GNl -> pure ()
       GError _ -> pure ()
       GLeaf _ ps -> patterns ps
       GPhrase a b -> pattern a >> pattern b
-      GPhraseFile a b -> pattern a >> pattern b
-      GEmit p -> pattern p
-      GEmitText p -> pattern p
       GUnsupported _ -> pure ()
 
 -- | Capture a slot's cell, without dereferencing it. A later binding or
@@ -133,13 +129,9 @@ relocateGoals relocate base = mapM goal
       GAssoc insert ps fallback -> GAssoc insert <$> patterns ps <*> goals fallback
       GCheck check p -> GCheck check <$> pattern p
       GNote p -> GNote <$> pattern p
-      GNl -> pure GNl
       GError err -> pure (GError err)
       GLeaf name ps -> GLeaf name <$> patterns ps
       GPhrase a b -> GPhrase <$> pattern a <*> pattern b
-      GPhraseFile a b -> GPhraseFile <$> pattern a <*> pattern b
-      GEmit p -> GEmit <$> pattern p
-      GEmitText p -> GEmitText <$> pattern p
       GUnsupported term -> pure (GUnsupported term)
 
 -- | Visit the activation slots of @base@ that can still be read by @stream@

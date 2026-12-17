@@ -8,7 +8,7 @@
 -- The driver returns to its caller whenever an item must be delivered
 -- ('Yield'); the caller resumes the same mutable machine by running the
 -- supplied action. Nothing is copied to save or restore a branch: a choice
--- point records heap, trail, output and scope marks, and backtracking
+-- point records heap, trail and scope marks, and backtracking
 -- unwinds to them.
 module Infera.Core.Run
   ( Step (..),
@@ -50,7 +50,7 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import qualified Data.Sequence as Seq
 import Data.Foldable (toList)
-import Infera.Engine.Reference (Env (..), OutputEvent (..), SearchItem (..), SolverState (..), TableEntry (..), initialState, maxResolutionDepth, maxTableIterations, mkEnv)
+import Infera.Engine.Reference (Env (..), SearchItem (..), SolverState (..), TableEntry (..), initialState, maxResolutionDepth, maxTableIterations, mkEnv)
 import qualified Infera.Engine.Reference as Reference
 import Infera.Error (PredKey, SolveError (..))
 import qualified Infera.Program as P
@@ -100,10 +100,10 @@ data Cont
   | -- | negated goal succeeded (sentinel, flag, depth)
     CExitNot !Int !(IORef Bool) !Int
   | -- | a findall solution: copy the template and look for more
-    -- (sentinel, results, template, base, entry heap, entry output, depth)
-    CExitFindAll !Int !(IORef [(Copy, [OutputEvent])]) Pattern !Int !Int !Int !Int
-  | -- | streaming count, output mark and depth; no copied template roots
-    CExitCount !(IORef (Integer, [[OutputEvent]])) !Int !Int
+    -- (sentinel, results, template, base, entry heap, depth)
+    CExitFindAll !Int !(IORef [Copy]) Pattern !Int !Int !Int
+  | -- | streaming count and depth; no copied template roots
+    CExitCount !(IORef Integer) !Int
   | -- | a solution of a tabled fixpoint iteration
     CExitTable !(IORef Fix)
   | -- | a candidate of a minimize scope: cost pattern, base, state ref
@@ -117,7 +117,6 @@ data Cont
 data Choice = Choice
   { chH :: !Int,
     chTR :: !Int,
-    chOut :: !Int,
     chScopes :: !Int,
     -- | branch-local tables
     chTables :: Map.Map Term TableEntry,
@@ -136,8 +135,8 @@ data Alt
   | AltGoals [Goal] !Int !Int !Int Cont
   | AltNot !(IORef Bool) !(IORef [SearchItem]) Cont
   | AltIf !(IORef Int) (Maybe ([Goal], Int, Int, Int)) Cont
-  | AltFindAll !(IORef [(Copy, [OutputEvent])]) !(IORef [SearchItem]) Pattern !Int !Int Cont
-  | AltCount !(IORef (Integer, [[OutputEvent]])) !(IORef [SearchItem]) Pattern !Int !Int Cont
+  | AltFindAll !(IORef [Copy]) !(IORef [SearchItem]) Pattern !Int !Int Cont
+  | AltCount !(IORef Integer) !(IORef [SearchItem]) Pattern !Int !Int Cont
   | -- | remaining reference items of a delegated goal and the substitution
     -- the goal started from
     AltLeaf [SearchItem] !(IM.IntMap Term) Cont
@@ -149,7 +148,7 @@ data Alt
     AltTable !(IORef Fix)
   | -- | remaining table answers to consume: answers, saved call address,
     -- arity, continuation
-    AltAnswers [(Term, Int, [OutputEvent])] !Int !Int Cont
+    AltAnswers [(Term, Int)] !Int !Int Cont
   | -- | remaining facts a retract may remove: (index, fact, size), key,
     -- saved term cell, continuation
     AltRetract [(Int, Term, Int)] !PredKey !Int Cont
@@ -164,12 +163,11 @@ data Alt
     AltBetween !Integer !Integer !Int Cont
 
 -- | The state of a minimize scope: entry marks and the best candidate so
--- far as the bindings it made to older cells, its output, tables and facts.
+-- far as the bindings it made to older cells, its tables and facts.
 data Minimum = Minimum
   { mnEntryHeap :: !Int,
     mnEntryTrail :: !Int,
-    mnEntryOut :: !Int,
-    mnBest :: Maybe (Integer, [(Int, Copy)], [OutputEvent], Map.Map Term TableEntry, DynamicDb, CLP.Store, IS.IntSet)
+    mnBest :: Maybe (Integer, [(Int, Copy)], Map.Map Term TableEntry, DynamicDb, CLP.Store, IS.IntSet)
   }
 
 -- | The state of one tabled call's fixpoint, as in the reference engine.
@@ -178,7 +176,6 @@ data Fix = Fix
     fxPred :: !Pred,
     -- | saved call arguments (arity cells)
     fxArgs :: !Int,
-    fxEntryOut :: !Int,
     fxDepth :: !Int,
     -- | the running table map of the fixpoint (the reference's @tables'@)
     fxTables :: Map.Map Term TableEntry,
@@ -187,12 +184,12 @@ data Fix = Fix
     fxInitialTables :: Map.Map Term TableEntry,
     -- | Proven recursive clause ordinals; Nothing uses full iteration.
     fxDeltaClauses :: Maybe [Int],
-    fxDelta :: [(Term, Int, [OutputEvent])],
-    fxAnswers :: [(Term, Int, [OutputEvent])],
+    fxDelta :: [(Term, Int)],
+    fxAnswers :: [(Term, Int)],
     fxSet :: Set.Set Term,
     fxIteration :: !Int,
     -- | this iteration's extracted answers, newest first
-    fxFound :: [(Term, Int, [OutputEvent])],
+    fxFound :: [(Term, Int)],
     -- | completed entries seen in this iteration's solutions
     fxCompleted :: Map.Map Term TableEntry,
     fxIssues :: !(IORef [SearchItem]),
@@ -203,8 +200,7 @@ data Fix = Fix
     fxCompletedMark :: !Int
   }
 
--- | The choice stack. The marks (heap, trail, output length and scope
--- depth) are unboxed; the alternative and the branch-local state are
+-- | The choice stack. The marks (heap, trail and scope depth) are unboxed; the alternative and the branch-local state are
 -- pointers stored in boxed arrays. Pushing a choice allocates only its
 -- alternative.
 data Choices = Choices
@@ -216,14 +212,13 @@ data Choices = Choices
     csWatched :: !(IOArray Int IS.IntSet)
   }
 
-markStride, markH, markTR, markOut, markScopes, markNext :: Int
-markStride = 5
+markStride, markH, markTR, markScopes, markNext :: Int
+markStride = 4
 markH = 0
 markTR = 1
-markOut = 2
-markScopes = 3
+markScopes = 2
 -- | the position of the next candidate of an 'AltClauses'; others ignore it
-markNext = 4
+markNext = 3
 
 -- Machine counters, unboxed: the choice height, the guard height and the
 -- number of open issue scopes.
@@ -260,7 +255,6 @@ data Machine = Machine
     -- success flag and its interned key with the required determinism
     mGuards :: !(IORef (IOUArray Int Int)),
     mGuardKeys :: !(IORef (Map.Map PredKey Int, IM.IntMap PredKey)),
-    mOutput :: !(IORef [OutputEvent]),
     mTables :: !(IORef (Map.Map Term TableEntry)),
     mDynamic :: !(IORef (DynamicDb)),
     -- | Lazily initialized mutable propagation state and its empty mark.
@@ -334,7 +328,7 @@ startCore measured measureSlots limit program query = do
       slots <- if measureSlots then Just <$> newIORef (0, 0, 0) else pure Nothing
       m <- Machine store program (mkEnv program) core <$> newIORef choices <*> pure counters <*> newIORef []
         <*> newIORef guards <*> newIORef (Map.empty, IM.empty)
-        <*> newIORef [] <*> newIORef Map.empty <*> newIORef Map.empty
+        <*> newIORef Map.empty <*> newIORef Map.empty
         <*> newIORef Nothing <*> pure measured <*> newIORef IM.empty <*> newIORef IS.empty <*> newIORef Nothing <*> pure slots
         <*> newIORef (0, []) <*> newIORef Map.empty
       _ <- allocCells store (max 1 (cpQueryVars core))
@@ -402,7 +396,6 @@ pushChoiceWithStore m store alt = do
   let s = mStore m
   h <- heapTop s
   tr <- trailTop s
-  out <- outLen s
   scopes <- unsafeRead (mCounters m) counterScopes
   top <- choiceTop m
   cs <- choicesFor m top
@@ -410,7 +403,6 @@ pushChoiceWithStore m store alt = do
       at = top * markStride
   unsafeWrite marks (at + markH) h
   unsafeWrite marks (at + markTR) tr
-  unsafeWrite marks (at + markOut) out
   unsafeWrite marks (at + markScopes) scopes
   unsafeWrite marks (at + markNext) 1
   unsafeWrite (csAlts cs) top alt
@@ -429,7 +421,6 @@ pushChoiceMarked :: Machine -> Int -> Int -> Int -> Alt -> IO Int
 pushChoiceMarked m h tr next alt = do
   store <- constraintMark m
   let s = mStore m
-  out <- outLen s
   scopes <- unsafeRead (mCounters m) counterScopes
   top <- choiceTop m
   cs <- choicesFor m top
@@ -437,7 +428,6 @@ pushChoiceMarked m h tr next alt = do
       at = top * markStride
   unsafeWrite marks (at + markH) h
   unsafeWrite marks (at + markTR) tr
-  unsafeWrite marks (at + markOut) out
   unsafeWrite marks (at + markScopes) scopes
   unsafeWrite marks (at + markNext) next
   unsafeWrite (csAlts cs) top alt
@@ -503,7 +493,6 @@ readChoice m i = do
   Choice
     <$> unsafeRead (csMarks cs) (at + markH)
     <*> unsafeRead (csMarks cs) (at + markTR)
-    <*> unsafeRead (csMarks cs) (at + markOut)
     <*> unsafeRead (csMarks cs) (at + markScopes)
     <*> unsafeRead (csTables cs) i
     <*> unsafeRead (csDynamic cs) i
@@ -517,7 +506,6 @@ writeChoice m i ch = do
   let at = i * markStride
   unsafeWrite (csMarks cs) (at + markH) (chH ch)
   unsafeWrite (csMarks cs) (at + markTR) (chTR ch)
-  unsafeWrite (csMarks cs) (at + markOut) (chOut ch)
   unsafeWrite (csMarks cs) (at + markScopes) (chScopes ch)
   unsafeWrite (csTables cs) i (chTables ch)
   unsafeWrite (csDynamic cs) i (chDynamic ch)
@@ -662,21 +650,6 @@ isDependency _ = False
 raiseError :: Machine -> SolveError -> IO Step
 raiseError m err = raiseItems m [BranchError err] (backtrack m)
 
--- ─── output ──────────────────────────────────────────────────────────────────
-
-emitOutput :: Machine -> OutputEvent -> IO ()
-emitOutput m event = do
-  modifyIORef' (mOutput m) (event :)
-  n <- outLen (mStore m)
-  setOutLen (mStore m) (n + 1)
-
-truncateOutput :: Machine -> Int -> IO ()
-truncateOutput m saved = do
-  n <- outLen (mStore m)
-  when (n > saved) $ do
-    modifyIORef' (mOutput m) (drop (n - saved))
-    setOutLen (mStore m) saved
-
 -- ─── the driver ──────────────────────────────────────────────────────────────
 
 run :: Machine -> Cont -> IO Step
@@ -735,7 +708,7 @@ run' m cont = case cont of
       Right n -> do
         let better = case mnBest mn of
               Nothing -> True
-              Just (current, _, _, _, _, _, _) -> n < current
+              Just (current, _, _, _, _, _) -> n < current
         when better $ do
           trailArr <- trailPtr s
           top <- trailTop s
@@ -760,17 +733,15 @@ run' m cont = case cont of
                             copy <- copyOutWith m copiedNames (mnEntryHeap mn) w
                             scan (i - 1) ((addr, copy) : acc)
           bound <- scan (top - 1) []
-          produced <- outputSince m (mnEntryOut mn)
           tables <- readIORef (mTables m)
           dynamic <- readIORef (mDynamic m)
           store <- constraintSnapshot m
           watched <- readIORef (mWatched m)
-          writeIORef ref mn {mnBest = Just (n, bound, produced, tables, dynamic, store, watched)}
+          writeIORef ref mn {mnBest = Just (n, bound, tables, dynamic, store, watched)}
         backtrack m
   CExitTable fixRef -> do
     fx <- readIORef fixRef
     (answer, count) <- canonicalCall m (fst (pKey (fxPred fx))) (fxArgs fx) (pArity (fxPred fx))
-    produced <- outputSince m (fxEntryOut fx)
     (logLen, logged) <- readIORef (mCompletedLog m)
     bad <- callConstrained m (fxArgs fx) (pArity (fxPred fx))
     -- Tables completed since this iteration began; older completed entries
@@ -778,21 +749,18 @@ run' m cont = case cont of
     -- keeps the latest entry for a key, as the full map did.
     let fresh = Map.fromList (reverse (take (logLen - fxCompletedMark fx) logged))
     writeIORef fixRef fx
-      { fxFound = (answer, count, produced) : fxFound fx,
+      { fxFound = (answer, count) : fxFound fx,
         fxCompleted = Map.union fresh (fxCompleted fx),
         fxUnsafe = fxUnsafe fx || bad
       }
     backtrack m
-  CExitCount results entryOut _ -> do
-    produced <- outputSince m entryOut
-    modifyIORef' results $ \(!count, outputs) ->
-      (count + 1, if null produced then outputs else produced : outputs)
+  CExitCount results _ -> do
+    modifyIORef' results (+ 1)
     backtrack m
-  CExitFindAll _ results template base entryHeap entryOut _ -> do
+  CExitFindAll _ results template base entryHeap _ -> do
     word <- buildArg m base False template
     copy <- copyOut m 0 word
-    produced <- outputSince m entryOut
-    modifyIORef' results ((copy, produced) :)
+    modifyIORef' results (copy :)
     backtrack m
 
 contDepth :: Cont -> Int
@@ -802,8 +770,8 @@ contDepth cont = case cont of
   CReturn _ _ _ d _ -> d
   CExitIf _ _ _ _ depth _ -> depth
   CExitNot _ _ depth -> depth
-  CExitFindAll _ _ _ _ _ _ depth -> depth
-  CExitCount _ _ depth -> depth
+  CExitFindAll _ _ _ _ _ depth -> depth
+  CExitCount _ depth -> depth
   CExitTable _ -> 0
   CExitMinimize _ _ _ -> 0
   CStream _ _ _ _ depth _ _ _ -> depth
@@ -942,8 +910,8 @@ goalName g = case g of
   GRetract _ -> "retract"; GRetractAll _ -> "retractall"; GMinimize _ _ -> "minimize"; GCallDyn _ _ _ -> "calldyn"
   GAnd _ -> "and"; GUnify _ _ -> "unify"; GEquiv _ _ -> "equiv"; GNeq _ _ -> "neq"; GIs _ _ _ -> "is"; GCmp _ _ _ _ _ -> "cmp"
   GTrue -> "true"; GFail -> "fail"; GCut -> "cut"; GOr _ _ -> "or"; GIf _ _ _ -> "if"; GNot _ -> "not"; GOnce _ -> "once"
-  GAssoc {} -> "assoc"; GCount {} -> "count"; GFindAll _ _ _ -> "findall"; GCheck _ _ -> "check"; GNote _ -> "note"; GNl -> "nl"; GError _ -> "error"
-  GLeaf n _ -> "leaf " ++ n; GPhrase _ _ -> "phrase"; GPhraseFile _ _ -> "phrasefile"; GEmit _ -> "emit"; GEmitText _ -> "emittext"
+  GAssoc {} -> "assoc"; GCount {} -> "count"; GFindAll _ _ _ -> "findall"; GCheck _ _ -> "check"; GNote _ -> "note"; GError _ -> "error"
+  GLeaf n _ -> "leaf " ++ n; GPhrase _ _ -> "phrase"
   GUnsupported _ -> "unsupported"
 
 step' :: Machine -> Goal -> [Goal] -> Int -> Int -> Int -> Cont -> IO Step
@@ -988,8 +956,7 @@ step' m goal goals base barrier depth next = case goal of
     let s = mStore m
     entryHeap <- heapTop s
     entryTrail <- trailTop s
-    entryOut <- outLen s
-    ref <- newIORef (Minimum entryHeap entryTrail entryOut Nothing)
+    ref <- newIORef (Minimum entryHeap entryTrail Nothing)
     buffer <- newIORef []
     let rest = CGoals goals base barrier depth next
     sentinel <- pushChoice m (AltMinimize ref buffer rest)
@@ -1093,35 +1060,6 @@ step' m goal goals base barrier depth next = case goal of
     aliases <- newIORef IM.empty
     goal <- phraseTerm m aliases ntWord input
     runDynamic m aliases [goal] [] depth (CGoals goals base barrier depth next)
-  GPhraseFile nt path -> do
-    ntWord <- buildArg m base False nt
-    pathWord <- buildArg m base False path >>= deref (mStore m)
-    located <- fileContents m pathWord
-    case located of
-      Left err -> raiseError m err
-      Right contents -> do
-        input <- charListWord m contents
-        aliases <- newIORef IM.empty
-        goal <- phraseTerm m aliases ntWord input
-        runDynamic m aliases [goal] [] depth (CGoals goals base barrier depth next)
-  GEmit nt -> do
-    let s = mStore m
-    ntWord <- buildArg m base False nt
-    chars <- allocSlots s 1
-    aliases <- newIORef IM.empty
-    goal <- phraseTerm m aliases ntWord (refWord chars)
-    table <- readIORef aliases
-    let csId = head [v | (v, w) <- IM.toList table, w == refWord chars]
-    phraseGoal <- compileGoalTerm (symbols s) (mProgram m) (cpPreds (mCore m)) goal
-    runDynamic m aliases [] [GIf [phraseGoal] [GEmitText (PSlot csId)] Nothing] depth (CGoals goals base barrier depth next)
-  GEmitText pattern -> do
-    word <- buildArg m base False pattern
-    text <- charListOf m word
-    case text of
-      Just str -> emitOutput m (WriteEvent str) >> continue
-      Nothing -> do
-        shown <- exportFor m word
-        raiseError m (TypeError "character list from the DCG" shown)
   -- Comparing two ground terms needs no variable identities: order them
   -- here with the toolkit's own standard order and unify the answer.
   GLeaf "compare" [po, pa, pb] -> do
@@ -1160,12 +1098,11 @@ step' m goal goals base barrier depth next = case goal of
       (Just l, Just h) -> do
         wx <- buildArg m base False px >>= deref s
         counted <- case unwrapCountCont (CGoals goals base barrier depth next) of
-          Just (results,entryOut) | tagOf wx == tagRef -> do
+          Just results | tagOf wx == tagRef -> do
             constraints <- readIORef (mCLP m)
-            produced <- outputSince m entryOut
-            if isNothing constraints && null produced
+            if isNothing constraints
               then do
-                modifyIORef' results (\(!count,outputs) -> (count + max 0 (h-l+1),outputs))
+                modifyIORef' results (\ !count -> count + max 0 (h-l+1))
                 pure True
               else pure False
           _ -> pure False
@@ -1336,13 +1273,12 @@ step' m goal goals base barrier depth next = case goal of
     if tagOf word /= tagRef && integer == Nothing
       then runGoals m fallback base barrier depth (CGoals goals base barrier depth next)
       else do
-        results <- newIORef (0, [])
+        results <- newIORef 0
         buffer <- newIORef []
-        entryOut <- outLen (mStore m)
         let rest = CGoals goals base barrier depth next
         sentinel <- pushChoice m (AltCount results buffer target base depth rest)
         pushScope m (SBuffer buffer)
-        runGoals m inner base (sentinel + 1) depth (CExitCount results entryOut depth)
+        runGoals m inner base (sentinel + 1) depth (CExitCount results depth)
   GFindAll template inner target -> do
     results <- newIORef []
     buffer <- newIORef []
@@ -1352,11 +1288,10 @@ step' m goal goals base barrier depth next = case goal of
     -- them instead of copying a cell promoted inside one branch.
     when (base > 0) (stabilize (mStore m) base template)
     entryHeap <- heapTop (mStore m)
-    entryOut <- outLen (mStore m)
     let rest = CGoals goals base barrier depth next
     sentinel <- pushChoice m (AltFindAll results buffer target base depth rest)
     pushScope m (SBuffer buffer)
-    runGoals m inner base (sentinel + 1) depth (CExitFindAll sentinel results template base entryHeap entryOut depth)
+    runGoals m inner base (sentinel + 1) depth (CExitFindAll sentinel results template base entryHeap depth)
   GCheck check pattern -> do
     word <- buildArg m base False pattern
     ok <- typeCheck m check word
@@ -1366,7 +1301,6 @@ step' m goal goals base barrier depth next = case goal of
     term <- exportFor m word
     hPutStrLn stderr ("note: " ++ showValue term)
     continue
-  GNl -> emitOutput m NewlineEvent >> continue
   GError err -> raiseError m err
   GUnsupported term -> pure (Abandon ("unsupported goal " ++ show term))
   where
@@ -1594,39 +1528,6 @@ charListWord :: Machine -> String -> IO Word'
 charListWord m str =
   foldM (\tl c -> structure (mStore m) (cpCons (mCore m)) [chrWord (fromEnum c), tl]) (cpNil (mCore m)) (reverse str)
 
-charListOf :: Machine -> Word' -> IO (Maybe String)
-charListOf m w0 = do
-  w <- deref s w0
-  if w == cpNil (mCore m)
-    then pure (Just [])
-    else
-      if tagOf w /= tagStr
-        then pure Nothing
-        else do
-          f <- readCell s (valOf w)
-          if funKey f /= cpCons (mCore m)
-            then pure Nothing
-            else do
-              hd <- readCell s (valOf w + 1) >>= deref s
-              if tagOf hd /= tagChr
-                then pure Nothing
-                else do
-                  rest <- readCell s (valOf w + 2) >>= charListOf m
-                  pure (fmap (toEnum (valOf hd) :) rest)
-  where
-    s = mStore m
-
-fileContents :: Machine -> Word' -> IO (Either SolveError String)
-fileContents m pathWord
-  | tagOf pathWord == tagBox = do
-      value <- boxed (mStore m) pathWord
-      case value of
-        BStr path -> pure $ case Map.lookup path (envFiles (mEnv m)) of
-          Just contents -> Right contents
-          Nothing -> Left (UserError ("read_file: \"" ++ path ++ "\" was not loaded (paths must be string literals in the program or query)"))
-        _ -> Left . TypeError "file path string" <$> exportFor m pathWord
-  | otherwise = Left . TypeError "file path string" <$> exportFor m pathWord
-
 -- | Run a goal on the reference engine with the current store and adopt
 -- each solution's store and bindings; later solutions wait in a choice
 -- point. Variables are exported with their stable names, so store state
@@ -1707,8 +1608,7 @@ nativeMinimum m cost variables cont = do
   let s = mStore m
   entryHeap <- heapTop s
   entryTrail <- trailTop s
-  entryOut <- outLen s
-  ref <- newIORef (Minimum entryHeap entryTrail entryOut Nothing)
+  ref <- newIORef (Minimum entryHeap entryTrail Nothing)
   issues <- newIORef []
   _ <- pushChoice m (AltMinimize ref issues cont)
   pushScope m (SBuffer issues)
@@ -1719,7 +1619,7 @@ minimumBound ref = do
   minimum' <- readIORef ref
   pure (case mnBest minimum' of
     Nothing -> Nothing
-    Just (value, _, _, _, _, _, _) -> Just value)
+    Just (value, _, _, _, _, _) -> Just value)
 
 nativeMinimumNode :: Machine -> Term -> [S.VarId] -> IORef Minimum -> Cont -> IO Step
 nativeMinimumNode m cost variables ref cont = do
@@ -1800,10 +1700,7 @@ leafItems m items previous cont = case items of
         ok <- if plain && IM.null (CLP.stDomains result) && null (CLP.stConstraints result)
           then installConstraintBindings m (IM.toList (IM.difference (CLP.stSubst result) previous))
           else installStore m previous result
-        if ok then do
-          mapM_ (emitOutput m) (reverse (ssOutput state))
-          run m cont
-        else backtrack m
+        if ok then run m cont else backtrack m
       BranchError err -> raiseItems m [BranchError err] (backtrack m)
       BranchExhausted -> raiseItems m [BranchExhausted] (backtrack m)
       _ -> backtrack m
@@ -1861,7 +1758,6 @@ commitsWithoutCall !rerunFree = go
       GCmp {} -> goalsWithoutCall gs
       GCheck {} -> goalsWithoutCall gs
       GNote {} -> goalsWithoutCall gs
-      GNl -> goalsWithoutCall gs
       _ -> False
     streamWithoutCall code !pc next = case unsafeAt code pc of
       op | op == opProceed -> go next
@@ -1879,9 +1775,9 @@ commitsWithoutCall !rerunFree = go
 -- | Unwrap a direct 'CExitFindAll' continuation (with no intervening goals or
 -- return checks) so a rerun-free native clause unit can drain all solutions
 -- into @results@ without pushing/popping WAM choice points on each answer.
-unwrapFindAllCont :: Cont -> Maybe (IORef [(Copy, [OutputEvent])], Pattern, Int, Int)
+unwrapFindAllCont :: Cont -> Maybe (IORef [Copy], Pattern, Int, Int)
 unwrapFindAllCont cont = case cont of
-  CExitFindAll _ results template base entryHeap _ _ -> Just (results, template, base, entryHeap)
+  CExitFindAll _ results template base entryHeap _ -> Just (results, template, base, entryHeap)
   CGoals [] _ _ _ next -> unwrapFindAllCont next
   CReturn (-1) (-1) Nothing _ next -> unwrapFindAllCont next
   CStream stream pc _ _ _ (-1) (-1) next
@@ -1891,17 +1787,17 @@ unwrapFindAllCont cont = case cont of
 -- No filters, output checks or cuts may intervene. At the terminal native
 -- between leaf an unconstrained fresh result has exactly Hi-Lo+1 answers;
 -- counting them does not need to bind or allocate each one. The leaf checks
--- that no CLP state or per-answer output can make the answers observable.
-unwrapCountCont :: Cont -> Maybe (IORef (Integer, [[OutputEvent]]), Int)
+-- that no CLP state can make the answers observable.
+unwrapCountCont :: Cont -> Maybe (IORef Integer)
 unwrapCountCont cont = case cont of
-  CExitCount results entryOut _ -> Just (results,entryOut)
+  CExitCount results _ -> Just results
   CGoals [] _ _ _ next -> unwrapCountCont next
   CReturn (-1) (-1) Nothing _ next -> unwrapCountCont next
   CStream stream pc _ _ _ (-1) (-1) next
     | unsafeAt (csCode stream) pc == opProceed -> unwrapCountCont next
   _ -> Nothing
 
-drainNativeFindAll :: Machine -> Pred -> JitKernel -> Int -> Int -> Int -> Int -> IORef [(Copy, [OutputEvent])] -> Pattern -> Int -> Int -> Bool -> Cont -> IO Step
+drainNativeFindAll :: Machine -> Pred -> JitKernel -> Int -> Int -> Int -> Int -> IORef [Copy] -> Pattern -> Int -> Int -> Bool -> Cont -> IO Step
 drainNativeFindAll m predicate kernel !saved !entryH !entryTR !d results template !base !entryHeap !hasMore0 cont0 = do
   let !s = mStore m
       loop !hasMore = do
@@ -1909,7 +1805,7 @@ drainNativeFindAll m predicate kernel !saved !entryH !entryTR !d results templat
         word <- buildArg m base False template
         copy <- copyOut m 0 word
         setHeapTop s hAfterSol
-        modifyIORef' results ((copy, []) :)
+        modifyIORef' results (copy :)
         if not hasMore
           then backtrack m
           else do
@@ -2127,7 +2023,7 @@ frameDead base = dead
     dead (CExitIf _ _ other _ _ next) = other /= base && dead next
     dead (CExitNot _ _ _) = True
     dead (CExitCount {}) = True
-    dead (CExitFindAll _ _ _ other _ _ _) = other /= base
+    dead (CExitFindAll _ _ _ other _ _) = other /= base
     dead (CExitTable _) = False
     dead (CExitMinimize _ other _) = other /= base
 
@@ -2771,7 +2667,7 @@ dispatchCandidates m frame predicate barrier depth returnCont candidates = do
 -- candidate runs as a single candidate, with no choice point at all.
 --
 -- Matching a head only binds cells, writes its fresh activation and builds
--- heap terms; it touches no tables, facts, output, scopes or constraints
+-- heap terms; it touches no tables, facts, scopes or constraints
 -- (callers take this path only while no constraint watches a binding), so
 -- the heap and trail marks are the whole of what a failed head changed.
 shallowCandidates :: Machine -> Int -> Pred -> UArray Int Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Cont -> IO Step
@@ -3195,7 +3091,6 @@ backtrackChoice m top =
       -- Exported logical IDs must never retain addresses in the discarded
       -- suffix. Reflective builtins allocate fresh variables on each retry.
       modifyIORef' (mVarCells m) (IM.filter (< restoredHeap))
-      unsafeRead (csMarks cs) (at + markOut) >>= truncateOutput m
       unsafeRead (csMarks cs) (at + markScopes) >>= truncateScopes m
       unsafeRead (csTables cs) index >>= writeIORef (mTables m)
       unsafeRead (csDynamic cs) index >>= writeIORef (mDynamic m)
@@ -3245,8 +3140,7 @@ backtrackChoice m top =
           case [e | e@(BranchError _) <- issues] of
             e:_ -> raiseItems m (filter isDependency issues ++ [e]) (backtrack m)
             [] -> raiseItems m issues $ do
-              (count, outputs) <- readIORef results
-              mapM_ (mapM_ (emitOutput m)) (reverse outputs)
+              count <- readIORef results
               number <- numberWord s (NVInt count)
               wt <- buildArg m base False target
               ok <- unify s wt number
@@ -3258,8 +3152,7 @@ backtrackChoice m top =
           case [e | e@(BranchError _) <- issues] of
             (e : _) -> raiseItems m (filter isDependency issues ++ [e]) (backtrack m)
             [] -> raiseItems m issues $ do
-              forM_ collected $ \(_, produced) -> mapM_ (emitOutput m) produced
-              list <- rebuildList m (map fst collected)
+              list <- rebuildList m collected
               wt <- buildArg m base False target
               ok <- unify s wt list
               if ok then run m cont else backtrack m
@@ -3287,7 +3180,7 @@ backtrackChoice m top =
             then raiseItems m issues (backtrack m)
             else case mnBest mn of
               Nothing -> backtrack m
-              Just (_, bound, produced, tables, dynamic, store, _) -> do
+              Just (_, bound, tables, dynamic, store, _) -> do
                 -- The old entry store must not record the writes that
                 -- reconstruct an already-propagated winning state.
                 writeReg s rCLP 0
@@ -3307,7 +3200,6 @@ backtrackChoice m top =
                 -- do not. Rebuild watches from the shared copy map before
                 -- the continuation can bind an escaped local variable.
                 writeIORef (mVarCells m) restoredCells
-                mapM_ (emitOutput m) produced
                 writeIORef (mTables m) tables
                 writeIORef (mDynamic m) dynamic
                 importConstraints m store
@@ -3446,12 +3338,6 @@ rebuildCopyWith m keepNames fresh copy = case copy of
   CpStruct f children -> mapM (rebuildCopyWith m keepNames fresh) children >>= structure s f
   where
     s = mStore m
-
-outputSince :: Machine -> Int -> IO [OutputEvent]
-outputSince m entryOut = do
-  n <- outLen (mStore m)
-  events <- readIORef (mOutput m)
-  pure (reverse (take (n - entryOut) events))
 
 -- ─── arithmetic ──────────────────────────────────────────────────────────────
 
@@ -3861,8 +3747,6 @@ exportState m = do
     term <- exportTermWith s True names next (refWord i)
     pure (i, term)
   fresh <- freshId s
-  events <- readIORef (mOutput m)
-  count <- outLen s
   store <- constraintSnapshot m
   tables <- readIORef (mTables m)
   dynamic <- readIORef (mDynamic m)
@@ -3872,8 +3756,6 @@ exportState m = do
   pure
     base
       { ssStore = store {CLP.stSubst = IM.union subst (CLP.stSubst store)},
-        ssOutput = events,
-        ssOutLen = count,
         ssTables = tables,
         ssDynamic = dynamicExport
       }
@@ -3963,11 +3845,10 @@ callTabled m predicate cont0 = do
             | otherwise ->
                 raiseItems m [ConsumedIncomplete callKey] (consumeAnswers m (teAnswers te) saved n returnCont)
           Nothing -> do
-            entryOut <- outLen s
             issues <- newIORef []
             let delta = P.lookupPredOrDefault key (mProgram m) >>= \source -> Delta.recursiveClauses (mProgram m) source callKey
             fixRef <- newIORef Fix
-              { fxKey = callKey, fxPred = predicate, fxArgs = saved, fxEntryOut = entryOut, fxDepth = depth,
+              { fxKey = callKey, fxPred = predicate, fxArgs = saved, fxDepth = depth,
                 fxTables = tables, fxInitialTables = tables, fxDeltaClauses = delta, fxDelta = [],
                 fxAnswers = [], fxSet = Set.empty, fxIteration = 0, fxFound = [],
                 fxCompleted = Map.empty, fxIssues = issues, fxCont = returnCont, fxUnsafe = False, fxCompletedMark = 0 }
@@ -4021,7 +3902,7 @@ finishIteration m fixRef = do
   let extracted = reverse (fxFound fx)
       fresh = dedup (fxSet fx) extracted
       answers' = fxAnswers fx ++ fresh
-      set' = foldr (\(a, _, _) -> Set.insert a) (fxSet fx) fresh
+      set' = foldr (\(a, _) -> Set.insert a) (fxSet fx) fresh
       deps = nubTerms [k | ConsumedIncomplete k <- issues, k /= fxKey fx]
       others = [i | i@(BranchError _) <- issues] ++ [BranchExhausted | any isExhausted issues]
       -- Complete entries of 'fxTables' are kept by the right operand.
@@ -4062,22 +3943,21 @@ finishIteration m fixRef = do
       startIteration m fixRef
   where
     dedup _ [] = []
-    dedup seen ((a, n, o) : rest)
+    dedup seen ((a, n) : rest)
       | Set.member a seen = dedup seen rest
-      | otherwise = (a, n, o) : dedup (Set.insert a seen) rest
+      | otherwise = (a, n) : dedup (Set.insert a seen) rest
     nubTerms = foldr (\k acc -> if k `elem` acc then acc else k : acc) [] . reverse
 
--- | Consume table answers in order: each instantiates fresh variables,
--- replays its output and unifies with the saved call.
-consumeAnswers :: Machine -> [(Term, Int, [OutputEvent])] -> Int -> Int -> Cont -> IO Step
+-- | Consume table answers in order: each instantiates fresh variables and
+-- unifies with the saved call.
+consumeAnswers :: Machine -> [(Term, Int)] -> Int -> Int -> Cont -> IO Step
 consumeAnswers m answers saved arity cont = case answers of
   [] -> backtrack m
-  ((answer, count, produced) : rest) -> do
+  ((answer, count) : rest) -> do
     unless (null rest) $ () <$ pushChoice m (AltAnswers rest saved arity cont)
     let s = mStore m
     block <- allocSlots s (max 1 count)
     table <- newIORef (IM.fromList [(v, refWord (block + v)) | v <- [0 .. count - 1]])
-    mapM_ (emitOutput m) produced
     let args = case answer of Compound _ as -> as; _ -> []
     ok <- unifyArgs s table 0 args
     if ok then run m cont else backtrack m
@@ -4140,7 +4020,7 @@ tryDynFact m _ df !saved !_ cont = do
       ok <- unifyArgs 0 args
       if ok then run m cont else backtrack m
 
-drainDynamicFindAll :: Machine -> PredKey -> Seq.Seq DynFact -> Int -> [Pattern] -> IORef [(Copy, [OutputEvent])] -> Pattern -> Int -> Int -> IO Step
+drainDynamicFindAll :: Machine -> PredKey -> Seq.Seq DynFact -> Int -> [Pattern] -> IORef [Copy] -> Pattern -> Int -> Int -> IO Step
 drainDynamicFindAll m key factsSeq !base patterns results template !faBase !entryHeap = case (patterns, template) of
   ([PFirst s0], PSlot ts0) | base == faBase && s0 == ts0 -> fastSlot1 s0
   ([PSlot s0], PSlot ts0) | base == faBase && s0 == ts0 -> do
@@ -4158,7 +4038,7 @@ drainDynamicFindAll m key factsSeq !base patterns results template !faBase !entr
             | i >= len = backtrack m
             | otherwise = case Seq.index factsSeq i of
                 DFImm1 w0 -> do
-                  modifyIORef' results ((CpWord w0, []) :)
+                  modifyIORef' results (CpWord w0 :)
                   go (i + 1)
                 _ -> generalFrom i
       go 0
@@ -4183,7 +4063,7 @@ drainDynamicFindAll m key factsSeq !base patterns results template !faBase !entr
                   word <- buildArg m faBase False template
                   copy <- copyOut m 0 word
                   setHeapTop s hAfter
-                  modifyIORef' results ((copy, []) :)
+                  modifyIORef' results (copy :)
                 unwindTrail s tr0
                 setHeapTop s h0
                 loop (i + 1)
@@ -4259,7 +4139,7 @@ checkInvariants m cont = do
         CGoals _ base _ _ next -> checkBase base >> checkCont next
         CReturn _ _ _ _ next -> checkCont next
         CExitIf _ _ base _ _ next -> checkBase base >> checkCont next
-        CExitFindAll _ _ _ base _ _ _ -> checkBase base
+        CExitFindAll _ _ _ base _ _ -> checkBase base
         CExitMinimize _ base _ -> checkBase base
         CStream _ _ base _ _ _ _ next -> checkBase base >> checkCont next
         _ -> pure ()
@@ -4379,7 +4259,7 @@ collect m cont nargs = do
         CExitIf _ goals base _ _ next -> Liveness.visitGoals markWord base goals >> markCont next
         CExitNot _ _ _ -> pure ()
         CExitCount {} -> pure ()
-        CExitFindAll _ results template base _ _ _ -> Liveness.visitPattern markWord base template >> markResults results
+        CExitFindAll _ results template base _ _ -> Liveness.visitPattern markWord base template >> markResults results
         CExitTable fixRef -> do
           fx <- readIORef fixRef
           forM_ [fxArgs fx .. fxArgs fx + pArity (fxPred fx) - 1] markCell
@@ -4398,7 +4278,7 @@ collect m cont nargs = do
           Liveness.visitStream markWord base stream pc
       markResults ref = do
         collected <- readIORef ref
-        forM_ collected (markCopy . fst)
+        forM_ collected markCopy
       markCopy copy = case copy of
         CpRef a -> markCell a
         CpStruct _ children -> mapM_ markCopy children
@@ -4424,7 +4304,7 @@ collect m cont nargs = do
         AltBetween _ _ saved c -> markCell saved >> markCont c
         AltMinimize ref _ c -> do
           mn <- readIORef ref
-          forM_ (mnBest mn) $ \(_, bound, _, _, _, _, watched) -> do
+          forM_ (mnBest mn) $ \(_, bound, _, _, _, watched) -> do
             forM_ bound $ \(addr, copy) -> markCell addr >> markCopy copy
             markWatched watched
           markCont c
@@ -4550,10 +4430,10 @@ collect m cont nargs = do
         CExitIf sentinel thenGoals base barrier depth next ->
           (\gs -> CExitIf sentinel gs 0 barrier depth) <$> Liveness.relocateGoals reloc base thenGoals <*> relocCont next
         CExitNot sentinel flag depth -> pure (CExitNot sentinel flag depth)
-        CExitCount results entryOut depth -> pure (CExitCount results entryOut depth)
+        CExitCount results depth -> pure (CExitCount results depth)
         -- Shared buffers are relocated once, through the sentinel's alternative.
-        CExitFindAll sentinel results template base entryHeap entryOut depth ->
-          (\p h -> CExitFindAll sentinel results p 0 h entryOut depth) <$> Liveness.relocatePattern reloc base template <*> forward entryHeap
+        CExitFindAll sentinel results template base entryHeap depth ->
+          (\p h -> CExitFindAll sentinel results p 0 h depth) <$> Liveness.relocatePattern reloc base template <*> forward entryHeap
         CExitTable fixRef -> pure (CExitTable fixRef)
         CExitMinimize cost base ref -> (\p -> CExitMinimize p 0 ref) <$> Liveness.relocatePattern reloc base cost
         -- The code names slots by offset, so the block must not be detached:
@@ -4562,7 +4442,7 @@ collect m cont nargs = do
           CStream stream pc <$> forward base <*> pure barrier <*> pure depth <*> pure commitHeight <*> pure guardBase <*> relocCont next
       relocResults ref = do
         collected <- readIORef ref
-        relocated <- forM collected $ \(copy, produced) -> (\c -> (c, produced)) <$> relocCopy copy
+        relocated <- forM collected relocCopy
         writeIORef ref relocated
       relocCopy copy = case copy of
         CpRef a -> CpRef <$> forward a
@@ -4602,12 +4482,12 @@ collect m cont nargs = do
           mn <- readIORef ref
           best' <- case mnBest mn of
             Nothing -> pure Nothing
-            Just (n, bound, produced, tables, dynamic, store, watched) -> do
+            Just (n, bound, tables, dynamic, store, watched) -> do
               bound' <- forM bound $ \(addr, copy) -> (,) <$> forward addr <*> relocCopy copy
               watchedList <- forM (IS.toList watched) $ \addr -> do
                 keep <- liveCell addr
                 if keep then (: []) <$> forward addr else pure []
-              pure (Just (n, bound', produced, tables, dynamic, store, IS.fromList (concat watchedList)))
+              pure (Just (n, bound', tables, dynamic, store, IS.fromList (concat watchedList)))
           entryHeap' <- forward (mnEntryHeap mn)
           entryTrail' <- unsafeRead keptBelow (mnEntryTrail mn)
           writeIORef ref mn {mnEntryHeap = entryHeap', mnEntryTrail = entryTrail', mnBest = best'}

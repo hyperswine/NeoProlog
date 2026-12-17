@@ -441,7 +441,7 @@ with tempfile.TemporaryDirectory(prefix="infera-cli-") as tmp:
     result = cli("query", "--json", "--limit=1", str(queries), "nat N")
     assert result.returncode == 0, result
     assert json.loads(result.stdout) == {"queries": [{
-        "goal": "nat N", "answers": [{"bindings": {"N": "0"}, "constraints": [], "output": "", "undefined": False}],
+        "goal": "nat N", "answers": [{"bindings": {"N": "0"}, "constraints": [], "undefined": False}],
         "errors": [], "limited": True, "incomplete": False}]}, result
     result = cli("query", "--json", str(queries))
     assert [q["goal"] for q in json.loads(result.stdout)["queries"]] == ["edge a X", "edge c X"], result

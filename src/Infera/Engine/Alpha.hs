@@ -3,20 +3,18 @@
 -- The identity of an internal variable is an implementation detail of each
 -- engine: the reference numbers variables as it renames clauses, while the
 -- core names a variable only when it first leaves the heap. Engines agree
--- when their answers, output and errors are equal after a consistent
+-- when their answers and errors are equal after a consistent
 -- renaming of the variables inside each answer. Query variables keep their
 -- ids, because the query names them.
 module Infera.Engine.Alpha
   ( alphaTerms,
     alphaBindings,
     alphaText,
-    alphaOutput,
   )
 where
 
 import Data.Char (isAlphaNum, isDigit)
 import qualified Data.IntMap.Strict as IM
-import Infera.Engine.Reference (OutputEvent, renderOutputEvent)
 import Infera.Syntax (Term (..), VarId)
 
 -- | Rename every variable at or above @queryVars@ by order of first
@@ -46,10 +44,6 @@ alphaTerms queryVars terms = snd (foldl step (IM.empty, []) terms)
 -- | 'alphaTerms' over the values of an answer's named bindings.
 alphaBindings :: Int -> [(String, Term)] -> [(String, Term)]
 alphaBindings queryVars bindings = zip (map fst bindings) (alphaTerms queryVars (map snd bindings))
-
--- | Output events rendered as one text, with 'alphaText' names.
-alphaOutput :: [OutputEvent] -> String
-alphaOutput = alphaText . concatMap renderOutputEvent
 
 -- | Rename the printed variable names @_G<id>@ in rendered text by order of
 -- first occurrence. A name is recognised only at a token boundary.

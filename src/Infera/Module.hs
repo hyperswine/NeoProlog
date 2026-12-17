@@ -10,8 +10,6 @@ module Infera.Module
     linkText,
     builtinClash,
     buildChecked,
-    preloadFiles,
-    fileGoals,
     hasOldExtension,
     oldExtensionMessage,
   )
@@ -20,8 +18,6 @@ where
 import qualified Control.Exception as CE
 import Control.Monad (forM_)
 import Data.Functor.Identity (runIdentity)
-import Data.List (nub)
-import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as Map
 import Data.Maybe (isJust)
 import Infera.Effects (effectKeys, effectViolations)
@@ -53,29 +49,6 @@ buildChecked items =
           [] -> Right prog
           ((key, g) : _) -> Left ("unsafe-call: " ++ describeViolation prog key g)
 
--- | Literal file paths named by read_file / phrase_from_file goals.
-fileGoals :: [Term] -> [String]
-fileGoals = nub . concatMap go
-  where
-    go t = case t of
-      Compound _ as -> concatMap go as
-      _ -> []
-
--- | Read the files a program and its queries refer to, so the pure engine can
--- serve them.  Missing files are reported when the goal runs, not here.
-preloadFiles :: Program -> [Term] -> IO Program
-preloadFiles prog goals = do
-  let wanted = [p | p <- fileGoals goals, not (Map.member p (progFiles prog))]
-  loaded <- mapM readOne wanted
-  return (addFiles [(p, c) | (p, Just c) <- zip wanted loaded] prog)
-  where
-    readOne p = do
-      r <- CE.try (readFile p >>= \c -> length c `seq` return c) :: IO (Either CE.IOException String)
-      return (either (const Nothing) Just r)
-
-programGoals :: Program -> [Term]
-programGoals prog = concat [clauseBody cl | p <- programPreds prog, cl <- IM.elems (predClauses p)]
-
 -- | Load program source text. Relative imports resolve from the current
 -- folder, as if the text were a file there.
 loadSource :: String -> IO (Either String (Program, [Query]))
@@ -94,8 +67,7 @@ loadSource src = do
           Right prog -> do
             let queries = [query | item <- located, TLQuery query <- [locatedItem item]]
                 sourced = prog {progSources = sourceMap located}
-            loaded <- preloadFiles sourced (programGoals sourced ++ concatMap queryGoals queries)
-            pure (Right (loaded, queries))
+            pure (Right (sourced, queries))
 
 -- | Link program text that imports no files (standard modules only).
 linkText :: FilePath -> [LocatedTopLevel] -> Either String [LocatedTopLevel]
@@ -122,8 +94,7 @@ loadFile path = do
       Right program -> do
         let queries = [query | item <- located, TLQuery query <- [locatedItem item]]
             sourced = program {progSources = sourceMap located}
-        loaded <- preloadFiles sourced (programGoals sourced ++ concatMap queryGoals queries)
-        pure (Right (loaded, queries))
+        pure (Right (sourced, queries))
 
 -- | Load a file and everything it imports, keeping each item's file and range.
 -- Queries of imported files are dropped.

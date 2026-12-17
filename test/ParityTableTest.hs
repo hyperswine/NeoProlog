@@ -19,7 +19,7 @@ import Infera.Syntax
 import Infera.Unify (canonicalize, emptySubst)
 
 data Event
-  = Answer [(String, Term)] [String] [Reference.OutputEvent] (Map.Map PredKey [(Term, Int)])
+  = Answer [(String, Term)] [String] (Map.Map PredKey [(Term, Int)])
   | Exhausted
   | Error SolveError
   | Cut Int
@@ -59,7 +59,7 @@ observe query = map event
         let answer = Reference.projectAnswer query state
             bindings = Reference.answerBindings answer
          in Answer (zip (map fst bindings) (canonical query (map snd bindings)))
-              (Reference.answerResiduals answer) (Reference.answerOutput answer)
+              (Reference.answerResiduals answer)
               (Reference.ssDynamic state)
       Reference.BranchExhausted -> Exhausted
       Reference.BranchError problem -> Error (normalizeError query problem)

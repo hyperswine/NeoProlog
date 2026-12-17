@@ -25,7 +25,7 @@ emptyProgram :: Program
 emptyProgram = buildProgram []
 
 data Event
-  = Answer [(String, Term)] [String] [Reference.OutputEvent] (Map.Map PredKey [(Term, Int)])
+  = Answer [(String, Term)] [String] (Map.Map PredKey [(Term, Int)])
   | Error String | Exhausted | Cut Int | Incomplete Term
   deriving (Eq, Show)
 
@@ -41,7 +41,7 @@ observe query = map event
               Compound _ values -> drop (length (queryNames query)) values
               _ -> error "canonicalization changed a compound"
          in Answer (zip (map fst bindings) canonical) (Reference.answerResiduals answer)
-              (Reference.answerOutput answer) (Reference.ssDynamic state)
+              (Reference.ssDynamic state)
       Reference.BranchError err -> Error (show err)
       Reference.BranchExhausted -> Exhausted
       Reference.CutMarker owner -> Cut owner

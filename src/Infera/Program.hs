@@ -33,7 +33,6 @@ module Infera.Program
     predIsPartial,
     predIsDynamic,
     dynamicNames,
-    addFiles,
   )
 where
 
@@ -206,9 +205,6 @@ data Program = Program
     -- | Flags from declarations that name a predicate without arguments or
     -- determinism (@gen : notable.@); they apply to every arity.
     progNameFlags :: Map String [Flag],
-    -- | Contents of files named by literal @read_file@ / @phrase_from_file@
-    -- goals, read when the program was loaded (the engine is pure).
-    progFiles :: Map String String,
     -- | Global defaults set by @<- table.@ / @<- notable.@ etc.
     progTableDefault :: Bool,
     progIndexDefault :: Bool,
@@ -219,7 +215,7 @@ data Program = Program
   deriving (Show)
 
 emptyProgram :: Program
-emptyProgram = Program Map.empty [] Map.empty Map.empty True True emptySourceMap
+emptyProgram = Program Map.empty [] Map.empty True True emptySourceMap
 
 lookupPred :: PredKey -> Program -> Maybe Pred
 lookupPred k = Map.lookup k . progPreds
@@ -320,9 +316,6 @@ predIsDynamic prog p = FlagDynamic `elem` effectiveFlags prog p
 
 dynamicNames :: Program -> [String]
 dynamicNames prog = [name | (name, flags) <- Map.toList (progNameFlags prog), FlagDynamic `elem` flags]
-
-addFiles :: [(String, String)] -> Program -> Program
-addFiles files prog = prog {progFiles = Map.union (Map.fromList files) (progFiles prog)}
 
 -- | Handle a global directive; returns Nothing for directives the program
 -- table does not understand (e.g. imports, handled elsewhere).

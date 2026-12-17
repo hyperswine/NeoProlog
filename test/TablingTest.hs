@@ -26,11 +26,11 @@ legacyTables program = program {progPreds = Map.map disable (progPreds program)}
       where
         prefix clause = clause {clauseBody = Atom "true" : clauseBody clause}
 
-type Observation = ([(String, [OutputEvent])], [SolveError], Bool)
+type Observation = ([String], [SolveError], Bool)
 
 observe :: QuerySummary -> Observation
 observe summary =
-  ([(showAnswer answer, answerOutput answer) | answer <- summaryAnswers summary],
+  ([showAnswer answer | answer <- summaryAnswers summary],
    map normalize (summaryErrors summary), summaryExhausted summary)
   where
     normalize (InstantiationError term) = InstantiationError (canonical term)

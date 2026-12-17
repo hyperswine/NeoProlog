@@ -13,7 +13,7 @@ import GHC.Fingerprint (fingerprintString)
 import GHC.Stats
 import Infera hiding (main, solveQuery)
 import qualified Infera.Core as Core
-import Infera.Engine.Alpha (alphaBindings, alphaOutput, alphaText)
+import Infera.Engine.Alpha (alphaBindings, alphaText)
 import qualified Infera.Engine.Reference as Reference
 import System.CPUTime (getCPUTime)
 import System.Directory (doesDirectoryExist, listDirectory)
@@ -135,7 +135,7 @@ fixture name = case name of
         ["reach X Y <- edge X Y.", "reach X Y <- reach X Z, edge Z Y."]))
       "reach 0 Result?" (Ring size))
 
-data Observation = OAnswer [(String, Term)] [String] String
+data Observation = OAnswer [(String, Term)] [String]
   | OError String | OExhausted | OCut Int | ODependency Term
   deriving (Eq, Show)
 
@@ -143,7 +143,7 @@ observe :: Query -> Search -> [Observation]
 observe query = map item
   where
     item (Found state) = let answer = projectAnswer query state in
-      OAnswer (alphaBindings (queryNVars query) (answerBindings answer)) (answerResiduals answer) (alphaOutput (answerOutput answer))
+      OAnswer (alphaBindings (queryNVars query) (answerBindings answer)) (answerResiduals answer)
     item (BranchError problem) = OError (alphaText (show problem))
     item BranchExhausted = OExhausted
     item (CutMarker owner) = OCut owner
@@ -174,7 +174,7 @@ integer (IntLit value) = Right value
 integer other = Left ("Expected ground integer: " ++ show other)
 
 single :: [Observation] -> Either String [(String, Term)]
-single [OAnswer bindings [] []] | all (null . termVars . snd) bindings = Right bindings
+single [OAnswer bindings []] | all (null . termVars . snd) bindings = Right bindings
 single _ = Left "Expected one ground answer with no residuals, output, errors or exhaustion"
 
 binding :: String -> [(String, Term)] -> Either String Term
@@ -232,7 +232,7 @@ optimum _ _ = Right Nothing
 
 independent :: Model -> Maybe Integer -> [Observation] -> Either String ()
 independent (Ring size) _ actual = unless
-  (actual == [OAnswer [("Result", IntLit n)] [] [] | n <- [1 .. size - 1] ++ [0]])
+  (actual == [OAnswer [("Result", IntLit n)] [] | n <- [1 .. size - 1] ++ [0]])
   (Left "Ordered ring closure differs from independent traversal")
 independent model minimumCost actual = do
   bindings <- single actual
@@ -343,7 +343,7 @@ main = do
   let wall = fromIntegral (wall1 - wall0) / 1.0e9 :: Double
       cpu = fromIntegral (cpu1 - cpu0) / 1.0e12 :: Double
       allocated = allocated_bytes after - allocated_bytes before
-      answers = length [() | OAnswer _ _ _ <- actual]
+      answers = length [() | OAnswer _ _ <- actual]
   putStrLn (json (metadata ++
     [("status", show ("ok" :: String)), ("fully_drained", "true"),
      ("oracle_checked", "true"), ("independent_checked", "true"),

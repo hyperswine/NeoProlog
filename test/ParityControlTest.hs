@@ -59,7 +59,7 @@ normalizeError query err = case err of
       _ -> error "canonicalization changed the number of roots"
 
 data Event
-  = AnswerEvent [(String, ObservedTerm)] [String] [Reference.OutputEvent]
+  = AnswerEvent [(String, ObservedTerm)] [String]
   | ExhaustedEvent
   | ErrorEvent String
   | CutEvent Int
@@ -75,7 +75,7 @@ observe query = map event
             bindings = Reference.answerBindings answer
             terms = map observeTerm (canonicalTerms query (map snd bindings))
          in AnswerEvent (zip (map fst bindings) terms)
-              (Reference.answerResiduals answer) (Reference.answerOutput answer)
+              (Reference.answerResiduals answer)
       Reference.BranchExhausted -> ExhaustedEvent
       Reference.BranchError err -> ErrorEvent (show (normalizeError query err))
       Reference.CutMarker barrier -> CutEvent barrier
@@ -202,7 +202,7 @@ prop_order_aliases_and_failed_heads = unit $ do
   shared <- compareQuery program aliases
   observe aliases shared ===
     [AnswerEvent [("X", OCompound "pair" [OVar 2, OVar 3]),
-                  ("Y", OCompound "pair" [OVar 3, OVar 2])] [] []]
+                  ("Y", OCompound "pair" [OVar 3, OVar 2])] []]
   distinct <- queryText "X = Y?"
   _ <- compareQuery program distinct
   open <- queryText "twice X Y?"

@@ -185,19 +185,12 @@ data Goal
   | GCheck !Check Pattern
   | -- | @note T@: write T to stderr now, for debugging; not an effect
     GNote Pattern
-  | GNl
   | GError SolveError
   | -- | a leaf builtin evaluated by the reference implementation on
     -- exported terms, with its bindings imported back
     GLeaf !String [Pattern]
   | -- | @phrase NT L@
     GPhrase Pattern Pattern
-  | -- | @phrase_from_file NT Path@
-    GPhraseFile Pattern Pattern
-  | -- | @emit NT@
-    GEmit Pattern
-  | -- | runtime only: write the character list in a slot
-    GEmitText Pattern
   | -- | a construct outside the core: abandon the run and fall back
     GUnsupported Term
 

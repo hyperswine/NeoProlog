@@ -14,7 +14,7 @@ import Infera hiding (Answer, Domain, solveQuery)
 import qualified Infera.CLP as P
 import qualified Infera.CLP.Mutable as M
 import qualified Infera.Core.Run as Run
-import Infera.Engine.Alpha (alphaBindings, alphaOutput, alphaText)
+import Infera.Engine.Alpha (alphaBindings, alphaText)
 import qualified Infera.Engine.Reference as Reference
 import qualified Infera.Unify as Unify
 import System.Timeout (timeout)
@@ -354,7 +354,7 @@ prop_commit_reclaims_history = withTests 1 . property $ do
   frozen <- evalIO (M.freeze streaming)
   frozen === final
 
-data Event = Answer [(String, Term)] [String] String
+data Event = Answer [(String, Term)] [String]
   | Problem String | Exhausted | Cut Int | Incomplete Term
   deriving (Eq, Show)
 
@@ -362,7 +362,7 @@ observe :: Query -> Search -> [Event]
 observe query = map event
   where
     event (Found state) = let answer = projectAnswer query state in
-      Answer (alphaBindings (queryNVars query) (answerBindings answer)) (answerResiduals answer) (alphaOutput (answerOutput answer))
+      Answer (alphaBindings (queryNVars query) (answerBindings answer)) (answerResiduals answer)
     event (BranchError err) = Problem (alphaText (show err))
     event BranchExhausted = Exhausted
     event (CutMarker owner) = Cut owner
@@ -430,7 +430,6 @@ answers query items = forM items $ \item -> case item of
   Found state -> do
     let answer = projectAnswer query state
     answerResiduals answer === []
-    answerOutput answer === []
     pure (answerBindings answer)
   other -> annotateShow (observe query [other]) >> failure
 

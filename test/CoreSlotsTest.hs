@@ -15,7 +15,7 @@ import Infera hiding (Answer, solveQuery)
 import qualified Infera.CLP as CLP
 import qualified Infera.Core.Run as Run
 import qualified Infera.Core.Store as Store
-import Infera.Engine.Alpha (alphaOutput, alphaTerms, alphaText)
+import Infera.Engine.Alpha (alphaTerms, alphaText)
 import qualified Infera.Engine.Reference as Reference
 
 unit :: PropertyT IO () -> Property
@@ -44,7 +44,7 @@ problemBits problem = case problem of
   other -> other
 
 data Observation
-  = Answer [Term] [String] String
+  = Answer [Term] [String]
   | Problem String
   | Exhausted
   | Cut Int
@@ -60,7 +60,7 @@ observe query = map item
        in Answer
             (alphaTerms (queryNVars query) [bits (deepWalk substitution (Var variable))
               | variable <- [0 .. queryNVars query - 1]])
-            (Reference.answerResiduals answer) (alphaOutput (ssOutput state))
+            (Reference.answerResiduals answer)
     item (BranchError problem) = Problem (alphaText (show (problemBits problem)))
     item BranchExhausted = Exhausted
     item (CutMarker owner) = Cut owner

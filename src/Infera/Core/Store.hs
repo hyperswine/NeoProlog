@@ -41,7 +41,7 @@ module Infera.Core.Store
     Store (..),
     newStore,
     heapTop, setHeapTop, trailTop, setTrailTop, hb, setHb,
-    outLen, setOutLen, arithData, bumpArithData, freshId, setFreshId,
+    arithData, bumpArithData, freshId, setFreshId,
     readCell, writeCell, pushCell, allocCells, allocSlots, allocFrame, operandWord, operandAt,
     resetSlots, resetFrame, markerWord, logicalId, nameCell, nameCellAs,
     replaceLogicalIds, collectionStats, recordCollection,
@@ -196,13 +196,14 @@ atomName symbols i = (IM.! i) <$> readIORef (atomNames symbols)
 functorName :: Symbols -> Int -> IO (String, Int)
 functorName symbols i = (IM.! i) <$> readIORef (functorNames symbols)
 
--- Register slots of the unboxed register file. Slot 4 is unused: the boxed
--- constant count moved into the program-scoped 'Symbols'.
-rH, rTR, rHB, rOUT, rARITH, rFRESH, rCAP, rVAL :: Int
+-- Register slots of the unboxed register file. Slot 3 is unused: it held
+-- the length of the per-answer output log, which went with output in pure
+-- code. Slot 4 is unused: the boxed constant count moved into the
+-- program-scoped 'Symbols'.
+rH, rTR, rHB, rARITH, rFRESH, rCAP, rVAL :: Int
 rH = 0
 rTR = 1
 rHB = 2
-rOUT = 3
 rARITH = 5
 rFRESH = 6
 rCAP = 7
@@ -376,11 +377,10 @@ loadArgs s addr n = do
         | otherwise = peekAt cells (addr + i) >>= unsafeWrite (argRegs s) i >> go (i + 1)
   go 0
 
-heapTop, trailTop, hb, outLen, arithData, freshId :: Store -> IO Int
+heapTop, trailTop, hb, arithData, freshId :: Store -> IO Int
 heapTop s = unsafeRead (regs s) rH
 trailTop s = unsafeRead (regs s) rTR
 hb s = unsafeRead (regs s) rHB
-outLen s = unsafeRead (regs s) rOUT
 arithData s = unsafeRead (regs s) rARITH
 -- | The next unused variable name. It never moves back within a query.
 freshId s = unsafeRead (regs s) rFRESH
@@ -389,7 +389,7 @@ freshId s = unsafeRead (regs s) rFRESH
 {-# INLINE hb #-}
 {-# INLINE freshId #-}
 
-setHeapTop, setTrailTop, setHb, setOutLen, setFreshId :: Store -> Int -> IO ()
+setHeapTop, setTrailTop, setHb, setFreshId :: Store -> Int -> IO ()
 setHeapTop s top = do
   -- Only detached slots have sparse identities. Backtracking must discard
   -- identities above its heap mark before those addresses are reused.
@@ -400,7 +400,6 @@ setHeapTop s top = do
   unsafeWrite (regs s) rH top
 setTrailTop s = unsafeWrite (regs s) rTR
 setHb s = unsafeWrite (regs s) rHB
-setOutLen s = unsafeWrite (regs s) rOUT
 setFreshId s = unsafeWrite (regs s) rFRESH
 {-# INLINE setHeapTop #-}
 {-# INLINE setTrailTop #-}

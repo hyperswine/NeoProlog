@@ -3,7 +3,6 @@
 -- The reference implementation remains available for parity tests.
 module Infera.Engine
   ( -- * State and results
-    OutputEvent (..),
     SolverState (..),
     SearchItem (..),
     Search,
@@ -24,7 +23,6 @@ module Infera.Engine
     summarizeSearch,
     solveAll,
     showAnswer,
-    renderOutputEvent,
     runInfera,
     loadProgramText,
   )
@@ -52,7 +50,7 @@ runInfera programSrc querySrc = do
       answers = summaryAnswers summary
       errors = summaryErrors summary
       exhausted = summaryExhausted summary
-      rendered = concatMap renderAnswerWithOutput answers
+      rendered = map showAnswer answers
   pure $ case rendered of
     _ : _ -> rendered ++ ["Search depth limit reached; more solutions may exist." | exhausted]
     [] -> case errors of
@@ -60,7 +58,3 @@ runInfera programSrc querySrc = do
       []
         | exhausted -> ["Search depth limit reached; the query was not proven false."]
         | otherwise -> ["false."]
-  where
-    renderAnswerWithOutput answer =
-      let output = concatMap renderOutputEvent (answerOutput answer)
-       in [output | not (null output)] ++ [showAnswer answer]

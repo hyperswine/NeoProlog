@@ -209,8 +209,7 @@ runRepl start = do
           case parseQuery (dropWhile (== ' ') (drop 7 trimmed)) of
             Left err -> outputStrLn (renderDoc (docErr err))
             Right query -> do
-              prog0 <- liftIO (readIORef progRef)
-              prog <- liftIO (preloadFiles prog0 (queryGoals query))
+              prog <- liftIO (readIORef progRef)
               items <- consumeTrace (outputStrLn . renderDoc . docInfo) (traceQuery prog query)
               renderQuerySummary (summarizeSearch query items)
           loop progRef fileRef
@@ -232,8 +231,7 @@ runRepl start = do
           case parseQuery trimmed of
             Left err -> outputStrLn (renderDoc (docErr err))
             Right q -> do
-              prog0 <- liftIO (readIORef progRef)
-              prog <- liftIO (preloadFiles prog0 (queryGoals q))
+              prog <- liftIO (readIORef progRef)
               renderEntry prog q
           loop progRef fileRef
       | null trimmed = loop progRef fileRef
@@ -249,8 +247,7 @@ runRepl start = do
               case programViolations prog' of
                 ((key, g) : _) -> outputStrLn (renderDoc (docErr ("unsafe-call: " ++ describeViolation prog' key g)))
                 [] -> do
-                  prog'' <- liftIO (preloadFiles prog' (concat [clauseBody c | TLClause c <- items]))
-                  liftIO (writeIORef progRef prog'')
+                  liftIO (writeIORef progRef prog')
                   outputStrLn (renderDoc (docInfo ("Added " ++ show (length items) ++ " item(s).")))
           loop progRef fileRef
 
@@ -315,10 +312,7 @@ runRepl start = do
             then outputStrLn (renderDoc (annotate (color Yellow) (pretty "Search depth limit reached; more solutions may exist.")))
             else pure ()
 
-    renderAnswer answer = do
-      let output = concatMap renderOutputEvent (answerOutput answer)
-      if null output then pure () else outputStr output
-      outputStrLn (renderDoc (docAnswer answer))
+    renderAnswer answer = outputStrLn (renderDoc (docAnswer answer))
 
 -- | Where the prompt keeps its history; none when the directory cannot be made.
 historyPath :: IO (Maybe FilePath)
@@ -377,10 +371,9 @@ runQueries opts file goal = do
       other -> reverse other ++ "?"
     labelled = maybe True (const False) goal
     one program query = do
-      prepared <- preloadFiles program (queryGoals query)
       when' (labelled && not (qoJson opts)) $ putStrLn (renderDoc (annotate (colorDull White) (pretty ("> " ++ goalText query))))
       outcome <- CE.handle (outOfMemory query) $ do
-        (summary, limited) <- solve prepared query
+        (summary, limited) <- solve program query
         -- Run the search here, inside the handler.
         _ <- evaluate (length (show summary))
         pure (Outcome query summary limited Nothing)
@@ -410,9 +403,7 @@ runQueries opts file goal = do
       if null answers && null (summaryErrors summary) && not (summaryExhausted summary) && outcomeFault outcome == Nothing
         then putStrLn (renderDoc (annotate (bold <> color Red) (pretty "false.")))
         else pure ()
-    showAnswerLine answer = do
-      putStr (concatMap renderOutputEvent (answerOutput answer))
-      putStrLn (renderDoc (docAnswer answer))
+    showAnswerLine answer = putStrLn (renderDoc (docAnswer answer))
     status explicit outcomes
       | any faulted outcomes = ExitFailure 2
       | not explicit = ExitSuccess
@@ -454,7 +445,6 @@ outcomesJSON outcomes = "{\"queries\":[" ++ commaSep (map outcome outcomes) ++ "
       let nameOf v = IM.findWithDefault (showVarDefault v) v (answerNames a)
        in "{\"bindings\":{" ++ commaSep [jsonText v ++ ":" ++ jsonText (showTermWith nameOf t) | (v, t) <- answerBindings a] ++ "}"
             ++ ",\"constraints\":[" ++ commaSep (map jsonText (answerResiduals a)) ++ "]"
-            ++ ",\"output\":" ++ jsonText (concatMap renderOutputEvent (answerOutput a))
             ++ ",\"undefined\":" ++ bool (answerUndefined a) ++ "}"
     bool b = if b then "true" else "false"
     commaSep = foldr (\x acc -> if null acc then x else x ++ "," ++ acc) ""

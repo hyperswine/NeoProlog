@@ -22,14 +22,14 @@ import System.IO (hClose, hPutStr, openTempFile)
 unit :: PropertyT IO () -> Property
 unit = withTests 1 . property
 
-data Result = Answer String [Reference.OutputEvent] | Error SolveError | Exhausted | Marker Int | Incomplete Term
+data Result = Answer String | Error SolveError | Exhausted | Marker Int | Incomplete Term
   deriving (Eq, Show)
 
 observe :: Query -> Reference.Search -> [Result]
 observe query = map result
   where
     result (Reference.Found state) = let answer = Reference.projectAnswer query state
-      in Answer (Reference.showAnswer answer) (Reference.answerOutput answer)
+      in Answer (Reference.showAnswer answer)
     result (Reference.BranchError err) = Error err
     result Reference.BranchExhausted = Exhausted
     result (Reference.CutMarker owner) = Marker owner

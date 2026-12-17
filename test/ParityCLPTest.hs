@@ -51,7 +51,7 @@ canonicalError query err = case err of
       _ -> error "canonicalization changed the number of roots"
 
 data Event
-  = Answer [(String, Term)] [String] [Reference.OutputEvent]
+  = Answer [(String, Term)] [String]
   | Exhausted | Error SolveError | Marker Int | Incomplete Term
   deriving (Eq, Show)
 
@@ -63,7 +63,7 @@ observe query = map event
         let answer = Reference.projectAnswer query state
             bindings = Reference.answerBindings answer
          in Answer (zip (map fst bindings) (canonical query (map snd bindings)))
-              (Reference.answerResiduals answer) (Reference.answerOutput answer)
+              (Reference.answerResiduals answer)
       Reference.BranchExhausted -> Exhausted
       Reference.BranchError err -> Error (canonicalError query err)
       Reference.CutMarker owner -> Marker owner

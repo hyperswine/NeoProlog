@@ -51,13 +51,9 @@ observe :: Query -> Search -> Observed
 observe query items =
   let summary = summarizeSearch query items
    in Observed
-        [alphaText (showAnswer a ++ outputOf a) | a <- summaryAnswers summary]
+        [alphaText (showAnswer a) | a <- summaryAnswers summary]
         (map (alphaText . showSolveError) (summaryErrors summary))
         (summaryExhausted summary)
-  where
-    outputOf a = case answerOutput a of
-      [] -> ""
-      events -> " | output: " ++ show (concatMap renderOutputEvent (reverse events))
 
 parityFile :: FilePath -> IO Int
 parityFile = parityFileWith Nothing

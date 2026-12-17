@@ -13,7 +13,6 @@
 -- their first solution; everything else falls back to full backtracking.
 module Infera.Engine.Reference
   ( -- * State and results
-    OutputEvent (..),
     SolverState (..),
     TableEntry (..),
     SearchItem (..),
@@ -38,7 +37,6 @@ module Infera.Engine.Reference
     summarizeSearch,
     solveAll,
     showAnswer,
-    renderOutputEvent,
     runInfera,
     loadProgramText,
   )
@@ -73,18 +71,13 @@ import Text.Read (readMaybe)
 
 -- ─── STATE ───────────────────────────────────────────────────────────────────
 
-data OutputEvent
-  = WriteEvent String
-  | NewlineEvent
-  deriving (Show, Eq)
-
 data TableEntry = TableEntry
   { teComplete :: !Bool,
     -- | The fixpoint hit the iteration bound: answers are frozen but may be
     -- missing some.
     teTruncated :: !Bool,
-    -- | (canonical answer, number of variables, output produced)
-    teAnswers :: [(Term, Int, [OutputEvent])],
+    -- | (canonical answer, number of variables)
+    teAnswers :: [(Term, Int)],
     teSet :: Set Term
   }
   deriving (Show)
@@ -94,9 +87,6 @@ data SolverState = SolverState
     ssFresh :: !Int,
     ssAttributes :: Map (VarId,String) Term,
     ssResidualGoals :: [Term],
-    -- | Output events, most recent first.
-    ssOutput :: [OutputEvent],
-    ssOutLen :: !Int,
     ssTables :: Map Term TableEntry,
     -- | This derivation rests on a goal that is undefined in the
     -- well-founded model, so its answer is undefined rather than true.
@@ -131,7 +121,7 @@ data SearchItem
 
 type Search = [SearchItem]
 
-type TableAnswer = (Term, Int, [OutputEvent])
+type TableAnswer = (Term, Int)
 
 -- | How a goal is being evaluated under the well-founded semantics.
 --
@@ -168,8 +158,6 @@ data Subgoals = Subgoals
 
 data Env = Env
   { envProg :: Program,
-    -- | Contents of files preloaded for read_file / phrase_from_file.
-    envFiles :: Map String String,
     -- | The program negates through tabled recursion: every tabled call
     -- is evaluated by the subgoal table ('subgoalModel').
     envUnstratified :: Bool,
@@ -183,7 +171,7 @@ data Env = Env
 data TraceContext = TraceContext [TraceFrame] (Maybe ClauseSource)
 
 mkEnv :: Program -> Env
-mkEnv prog = Env prog (progFiles prog) (needsWellFounded prog) (Wfs Top 0 Map.empty Map.empty Map.empty Nothing) Nothing
+mkEnv prog = Env prog (needsWellFounded prog) (Wfs Top 0 Map.empty Map.empty Map.empty Nothing) Nothing
 
 -- | The key under which the undefined answers of a finished table are
 -- stored, beside the entry holding its true answers.
@@ -216,15 +204,10 @@ initialState fresh =
       ssFresh = fresh,
       ssAttributes = Map.empty,
       ssResidualGoals = [],
-      ssOutput = [],
-      ssOutLen = 0,
       ssTables = Map.empty,
       ssUndefined = False,
       ssDynamic = Map.empty
     }
-
-emit :: OutputEvent -> SolverState -> SolverState
-emit e st = st {ssOutput = e : ssOutput st, ssOutLen = ssOutLen st + 1}
 
 subst :: SolverState -> Subst
 subst = stSubst . ssStore
@@ -624,26 +607,6 @@ formatText s f args = case (walk s f, unfoldCons (deepWalk s args)) of
     directive 's' t | Just str <- charList t = Right str
     directive c t = Left (TypeError (case c of 'd' -> "integer for ~d"; 'a' -> "atom for ~a"; _ -> "string for ~s") t)
 
--- | Run a file-backed builtin against the preloaded file contents.
-withFile :: Env -> Subst -> Term -> (String -> Search) -> Search
-withFile env s path k = case walk s path of
-  StrLit p -> case Map.lookup p (envFiles env) of
-    Just contents -> k contents
-    Nothing -> [BranchError (UserError ("read_file: \"" ++ p ++ "\" was not loaded (paths must be string literals in the program or query)"))]
-  other -> [BranchError (TypeError "file path string" other)]
-
--- | @emit NT@: run the DCG once and append its text to the output.
-emitGoal :: Env -> Int -> SolverState -> Term -> Search
-emitGoal env fuel st nt =
-  let cs = Var (ssFresh st)
-      st1 = st {ssFresh = ssFresh st + 1}
-      sub = solveGoal env fuel st1 (phraseGoal (walk (subst st) nt) cs nil)
-   in case firstFound sub of
-        (pre, Just st') -> case charList (deepWalk (subst st') cs) of
-          Just text -> pre ++ [Found (emit (WriteEvent text) st')]
-          Nothing -> pre ++ [BranchError (TypeError "character list from the DCG" (deepWalk (subst st') cs))]
-        (pre, Nothing) -> pre
-
 -- ─── DYNAMIC FACTS ───────────────────────────────────────────────────────────
 
 dynamicKey :: Env -> Subst -> Term -> Either SolveError (PredKey, Term)
@@ -805,9 +768,7 @@ findAll env fuel st tmpl g l =
       -- including variables that existed before the findall (3.0).
       (results, fresh') = renameApart (ssFresh st) [deepWalk (subst st') tmpl | st' <- founds]
       pass = passThrough sub
-      -- output produced by the collected solutions, in order
-      outputs = concat [reverse (take (ssOutLen st' - ssOutLen st) (ssOutput st')) | st' <- founds]
-      st1 = (foldl' (flip emit) st outputs) {ssFresh = fresh', ssUndefined = ssUndefined st || any ssUndefined founds}
+      st1 = st {ssFresh = fresh', ssUndefined = ssUndefined st || any ssUndefined founds}
    in case [e | e@(BranchError _) <- pass] of
         (e : _) -> [i | i <- pass, case i of ConsumedIncomplete _ -> True; _ -> isTraced i] ++ [e]
         [] -> pass ++ checked st1 (storeUnify (ssStore st1) l (mkList results Nothing))
@@ -850,8 +811,7 @@ bagOf unique env fuel st template quantified target =
       entries = [(fst (canonicalize emptySubst key),key,value) | Compound "$bag" [key,value] <- copies]
       groups = groupBy (\(a,_,_) (b,_,_) -> a == b) (sortBy (\(a,_,_) (b,_,_) -> Toolkit.compareTerms a b) entries)
       issues = passThrough sub
-      outputs = concat [reverse (take (ssOutLen s - ssOutLen st) (ssOutput s)) | s <- founds]
-      base = (foldl' (flip emit) st outputs) {ssFresh=next, ssUndefined = ssUndefined st || any ssUndefined founds}
+      base = st {ssFresh=next, ssUndefined = ssUndefined st || any ssUndefined founds}
       answer xs = case xs of
         [] -> []
         (_,key,_):_ ->
@@ -885,7 +845,7 @@ renameApart start terms = let (final, renamed) = mapAccumL one start terms in (r
        in (next + length inside, rename t)
 
 -- | Keep only the least-cost answer, retaining the first on ties. The goal's
--- bindings and output survive only for that answer. An error or incomplete
+-- bindings survive only for that answer. An error or incomplete
 -- search cannot establish a minimum and therefore produces no winning answer.
 minimizeGoal :: Env -> Int -> SolverState -> Term -> Term -> Search
 minimizeGoal env fuel st cost g = case wTable (envWfs env) of
@@ -1236,7 +1196,7 @@ subgoalModel env fuel st0 leader = attempt Set.empty
               not (Set.member key untabled),
               let true = Map.findWithDefault [] key trues
                   trueSet = answerSetOf true
-                  undefined = [a | a@(t, _, _) <- Map.findWithDefault [] key possible, not (Set.member t trueSet)]
+                  undefined = [a | a@(t, _) <- Map.findWithDefault [] key possible, not (Set.member t trueSet)]
             ]
 
         -- The least fixpoint of the subgoals for fixed estimates, from
@@ -1274,13 +1234,13 @@ subgoalModel env fuel st0 leader = attempt Set.empty
             Just p -> evalClauses envK fuel stK p key (case key of Compound _ as -> as; _ -> [])
             Nothing -> []
           extracted =
-            [ ((answer, length vs, reverse (take (ssOutLen found) (ssOutput found))), bad)
+            [ ((answer, length vs), bad)
             | Found found <- items,
               let (answer, vs) = canonicalize (subst found) key
                   bad = any (isConstrained (ssStore found)) vs || not (Map.null (ssAttributes found))
             ]
           dedup _ [] = []
-          dedup seen (a@(t, _, _) : rest)
+          dedup seen (a@(t, _) : rest)
             | Set.member t seen = dedup seen rest
             | otherwise = a : dedup (Set.insert t seen) rest
        in Eval
@@ -1295,10 +1255,10 @@ subgoalModel env fuel st0 leader = attempt Set.empty
 
     isError (BranchError _) = True
     isError _ = False
-    unionAnswers old new = let seen = answerSetOf old in old ++ [a | a@(t, _, _) <- new, not (Set.member t seen)]
-    commonAnswers old new = let keep = answerSetOf new in [a | a@(t, _, _) <- old, Set.member t keep]
+    unionAnswers old new = let seen = answerSetOf old in old ++ [a | a@(t, _) <- new, not (Set.member t seen)]
+    commonAnswers old new = let keep = answerSetOf new in [a | a@(t, _) <- old, Set.member t keep]
     same a b = fmap answerSetOf a == fmap answerSetOf b
-    answerSetOf answers = Set.fromList [t | (t, _, _) <- answers]
+    answerSetOf answers = Set.fromList [t | (t, _) <- answers]
 
 -- | Tabled evaluation (linear tabling with fixpoint iteration). Positive
 -- same-variant linear recursion consumes only the preceding round's new
@@ -1451,10 +1411,10 @@ evalTabled env fuel st0 p goal
                 _ -> evalClauses envR fuel st1 p goal argsW
               founds = [stf | Found stf <- items]
               extracted = map extract founds
-              unsafe = any (\(_, _, _, bad) -> bad) extracted
-              fresh = dedup answerSet [(a, n, o) | (a, n, o, _) <- extracted]
+              unsafe = any (\(_, _, bad) -> bad) extracted
+              fresh = dedup answerSet [(a, n) | (a, n, _) <- extracted]
               answers' = answers ++ fresh
-              answerSet' = foldl' (\acc (a, _, _) -> Set.insert a acc) answerSet fresh
+              answerSet' = foldl' (\acc (a, _) -> Set.insert a acc) answerSet fresh
               deps = nub [k | ConsumedIncomplete k <- items, k /= callKey]
               others = [i | i <- items, case i of BranchError _ -> True; _ -> isTraced i] ++ [BranchExhausted | any isExhausted items]
               completed = Map.unions (Map.filter teComplete tables : [Map.filter teComplete (ssTables stf) | stf <- founds])
@@ -1489,20 +1449,19 @@ evalTabled env fuel st0 p goal
       let sf = subst stf
           (ans, vs) = canonicalize sf goal
           bad = any (isConstrained (ssStore stf)) vs || not (Map.null (ssAttributes stf))
-          out = reverse (take (ssOutLen stf - ssOutLen st0) (ssOutput stf))
-       in (ans, length vs, out, bad)
+       in (ans, length vs, bad)
 
     dedup _ [] = []
-    dedup seen ((a, n, o) : rest)
+    dedup seen ((a, n) : rest)
       | Set.member a seen = dedup seen rest
-      | otherwise = (a, n, o) : dedup (Set.insert a seen) rest
+      | otherwise = (a, n) : dedup (Set.insert a seen) rest
 
     consumeAnswers st answers =
       alts
         [ let ans' = instantiate (ssFresh st) ans
-              st' = foldl' (flip emit) st {ssFresh = ssFresh st + n} out
+              st' = st {ssFresh = ssFresh st + n}
            in checked st' (storeUnify (ssStore st') goal ans')
-        | (ans, n, out) <- answers
+        | (ans, n) <- answers
         ]
 
 -- ─── QUERIES AND ANSWERS ─────────────────────────────────────────────────────
@@ -1544,7 +1503,6 @@ data Answer = Answer
     answerBindings :: [(String, Term)],
     -- | Residual domains and constraints, rendered.
     answerResiduals :: [String],
-    answerOutput :: [OutputEvent],
     -- | Display names for variable ids occurring in the bindings.
     answerNames :: IntMap String
   }
@@ -1593,7 +1551,6 @@ projectAnswer q st =
         { answerUndefined = ssUndefined st,
           answerBindings = bindings,
           answerResiduals = residualDomains ++ residualConstraints ++ map (render . deepWalk s) (ssResidualGoals st),
-          answerOutput = reverse (ssOutput st),
           answerNames = displayNames
         }
   where
@@ -1614,10 +1571,6 @@ showAnswer answer
     pieces =
       [v ++ " = " ++ showTermWith nameOf t | (v, t) <- answerBindings answer]
         ++ answerResiduals answer
-
-renderOutputEvent :: OutputEvent -> String
-renderOutputEvent (WriteEvent text) = text
-renderOutputEvent NewlineEvent = "\n"
 
 data QuerySummary = QuerySummary
   { summaryAnswers :: [Answer],
@@ -1659,7 +1612,7 @@ runInfera programSrc querySrc = do
       answers = summaryAnswers summary
       errors = summaryErrors summary
       exhausted = summaryExhausted summary
-      rendered = concatMap renderAnswerWithOutput answers
+      rendered = map showAnswer answers
   pure $ case rendered of
     _ : _ -> rendered ++ ["Search depth limit reached; more solutions may exist." | exhausted]
     [] -> case errors of
@@ -1667,7 +1620,3 @@ runInfera programSrc querySrc = do
       []
         | exhausted -> ["Search depth limit reached; the query was not proven false."]
         | otherwise -> ["false."]
-  where
-    renderAnswerWithOutput answer =
-      let output = concatMap renderOutputEvent (answerOutput answer)
-       in [output | not (null output)] ++ [showAnswer answer]

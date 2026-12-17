@@ -64,7 +64,7 @@ canonicalError query err = case err of
       _ -> error "canonicalization changed the number of roots"
 
 data Event
-  = Answer [(String, Value)] [String] [Reference.OutputEvent]
+  = Answer [(String, Value)] [String]
   | Exhausted
   | Error SolveError
   | Marker Int
@@ -79,7 +79,7 @@ observe query = map event
         let answer = Reference.projectAnswer query state
             bindings = Reference.answerBindings answer
          in Answer (zip (map fst bindings) (map value (canonical query (map snd bindings))))
-              (Reference.answerResiduals answer) (Reference.answerOutput answer)
+              (Reference.answerResiduals answer)
       Reference.BranchExhausted -> Exhausted
       Reference.BranchError err -> Error (canonicalError query err)
       Reference.CutMarker owner -> Marker owner
@@ -168,14 +168,14 @@ prop_first_success_issue_policy = unit $ do
       write text = unify (Var 0) (Atom text)
       cases =
         [ (Compound "not" [succeeds], []),
-          (Compound "once" [succeeds], [Error (UnknownPredicate ("unknown", 0)), Answer [] [] []]),
+          (Compound "once" [succeeds], [Error (UnknownPredicate ("unknown", 0)), Answer [] []]),
           (alt (Compound "->" [succeeds, write "then"]) (write "else"),
-            [Error (UnknownPredicate ("unknown", 0)), Answer [("X", VAtom "then")] [] []]),
+            [Error (UnknownPredicate ("unknown", 0)), Answer [("X", VAtom "then")] []]),
           (alt (Compound "->" [bad, write "then"]) (write "else"),
             [Error (UnknownPredicate ("unknown", 0))]),
           (Compound "not" [alt bad (Atom "fail")], [Error (UnknownPredicate ("unknown", 0))]),
           (alt (Compound "->" [Atom "fail", write "then"]) (write "else"),
-            [Answer [("X", VAtom "else")] [] []])
+            [Answer [("X", VAtom "else")] []])
         ]
   forM_ cases $ \(goal, expected) -> do
     annotateShow goal
@@ -188,8 +188,8 @@ prop_first_success_issue_policy = unit $ do
     forM_ [False, True] $ \hasError -> do
       let picked = if hasError then "(unknown ; pick X)" else "(pick X)"
           errors = [Error (UnknownPredicate ("unknown", 0)) | hasError]
-          acceptedAnswer = Answer [("X", VInt 2)] [] []
-          list xs = Answer [("L", value (mkList xs Nothing))] [] []
+          acceptedAnswer = Answer [("X", VInt 2)] []
+          list xs = Answer [("L", value (mkList xs Nothing))] []
       program <- load $ unlines
         [ "pick 1.", "pick 2.", name ++ " : " ++ determinism ++ " (int: =>).",
           name ++ " X <- call " ++ picked ++ ", X = 2."
@@ -199,10 +199,10 @@ prop_first_success_issue_policy = unit $ do
           (name ++ " X, fail?", errors),
           ("once (" ++ name ++ " X)?", errors ++ [acceptedAnswer]),
           ("not (" ++ name ++ " X)?", []),
-          ("not (" ++ name ++ " X, fail)?", if hasError then errors else [Answer [] [] []]),
+          ("not (" ++ name ++ " X, fail)?", if hasError then errors else [Answer [] []]),
           ("(" ++ name ++ " X -> true ; X = otherwise)?", errors ++ [acceptedAnswer]),
           ("((" ++ name ++ " X, fail) -> true ; X = otherwise)?",
-            if hasError then errors else [Answer [("X", VAtom "otherwise")] [] []]),
+            if hasError then errors else [Answer [("X", VAtom "otherwise")] []]),
           ("findall X (" ++ name ++ " X) L?", if hasError then errors else [list [IntLit 2]]),
           ("findall X (" ++ name ++ " X, fail) L?", if hasError then errors else [list []])
         ] $ \(source, expected) -> do
@@ -223,7 +223,7 @@ prop_call_shape_and_types = unit $ do
   forM_ [Atom "true", Atom "fail", Var 0, IntLit 7, StrLit "bad"] $ \target -> do
     let query = Query [Compound "call" [target]] [("G", 0)] 1
         expected = case target of
-          Atom "true" -> [Answer [] [] []]
+          Atom "true" -> [Answer [] []]
           Atom _ -> []
           other -> [Error (TypeError "callable" other)]
     items <- compareQuery emptyProgram query
@@ -281,8 +281,6 @@ prop_findall_identity_and_fresh_reuse = unit $ do
 -- export. All other state fields must still agree exactly at scope exits.
 compareState :: Reference.SolverState -> Reference.SolverState -> PropertyT IO ()
 compareState actual expected = do
-  Reference.ssOutLen actual === Reference.ssOutLen expected
-  Reference.ssOutput actual === Reference.ssOutput expected
   Reference.ssDynamic actual === Reference.ssDynamic expected
   (Reference.ssStore actual) {stSubst = emptySubst} === (Reference.ssStore expected) {stSubst = emptySubst}
 
@@ -313,7 +311,7 @@ prop_findall_output_and_error_rollback = unit $ do
   (errorQuery, errorItems) <- compareText emptyProgram
     "(findall X (X = 1 ; unknown ; X = 2) L ; true)?"
   observe errorQuery errorItems ===
-    [Error (UnknownPredicate ("unknown", 0)), Answer [] [] []]
+    [Error (UnknownPredicate ("unknown", 0)), Answer [] []]
 
 paritySubsearchGroup :: Group
 paritySubsearchGroup = Group "engine parity: subsearch"

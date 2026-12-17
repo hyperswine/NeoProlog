@@ -62,7 +62,7 @@ normalizeError query problem = case problem of
       _ -> error "canonicalization changed root count"
 
 data Event
-  = Answer [(String, Term)] [String] [Reference.OutputEvent]
+  = Answer [(String, Term)] [String]
       (Map.Map PredKey [(Term, Int)])
   | Error SolveError | Exhausted | Cut Int | Incomplete Term
   deriving (Eq, Show)
@@ -76,7 +76,7 @@ observe query = map event
             bindings = Reference.answerBindings answer
             dynamic = Map.map (map (\(term, count) -> (scalarBits term, count))) (Reference.ssDynamic state)
          in Answer (zip (map fst bindings) (canonical query (map snd bindings)))
-              (Reference.answerResiduals answer) (Reference.answerOutput answer)
+              (Reference.answerResiduals answer)
               dynamic
       Reference.BranchError problem -> Error (normalizeError query problem)
       Reference.BranchExhausted -> Exhausted
@@ -100,8 +100,6 @@ compareMetadata actual expected = do
   forM_ (zip actualStates expectedStates) $ \(found, original) -> do
     (Reference.ssStore found) {stSubst = emptySubst} ===
       (Reference.ssStore original) {stSubst = emptySubst}
-    Reference.ssOutLen found === Reference.ssOutLen original
-    Reference.ssOutput found === Reference.ssOutput original
     Reference.ssDynamic found === Reference.ssDynamic original
 
 prop_generated_ordered_first_order_answers :: Property

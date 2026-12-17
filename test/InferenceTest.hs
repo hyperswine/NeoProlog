@@ -43,11 +43,11 @@ normalizeError err = case err of
   where
     canonical = fst . canonicalize emptySubst
 
-type Observation = ([(String, [OutputEvent])], [SolveError], Bool)
+type Observation = ([String], [SolveError], Bool)
 
 observe :: QuerySummary -> Observation
 observe summary =
-  ( [(showAnswer answer, answerOutput answer) | answer <- summaryAnswers summary],
+  ( [showAnswer answer | answer <- summaryAnswers summary],
     map normalizeError (summaryErrors summary),
     summaryExhausted summary
   )

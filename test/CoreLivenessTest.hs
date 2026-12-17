@@ -13,14 +13,14 @@ import qualified Infera.CLP as CLP
 import qualified Infera.Core as Core
 import qualified Infera.Core.Run as Run
 import qualified Infera.Core.Store as Store
-import Infera.Engine.Alpha (alphaOutput, alphaTerms, alphaText)
+import Infera.Engine.Alpha (alphaTerms, alphaText)
 import qualified Infera.Engine.Reference as Reference
 
 unit :: PropertyT IO () -> Property
 unit = withTests 1 . property
 
 data Observation
-  = Answer [Term] [String] String
+  = Answer [Term] [String]
   | Problem String
   | Other String
   deriving (Eq, Show)
@@ -35,7 +35,7 @@ observed query = map item
       let subst = CLP.stSubst (ssStore state)
           answer = Reference.projectAnswer query state
        in Answer (alphaTerms (queryNVars query) [deepWalk subst (Var v) | v <- [0 .. queryNVars query - 1]])
-            (Reference.answerResiduals answer) (alphaOutput (ssOutput state))
+            (Reference.answerResiduals answer)
     item (BranchError problem) = Problem (alphaText (show problem))
     item BranchExhausted = Other "exhausted"
     item (CutMarker owner) = Other ("cut " ++ show owner)

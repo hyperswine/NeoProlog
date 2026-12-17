@@ -24,7 +24,7 @@ observe :: Query -> Search -> Observed
 observe query items =
   let summary = summarizeSearch query items
    in Observed
-        [alphaText (showAnswer answer ++ concatMap renderOutputEvent (reverse (answerOutput answer)))
+        [alphaText (showAnswer answer)
           | answer <- summaryAnswers summary]
         (map (alphaText . showSolveError) (summaryErrors summary))
         (summaryExhausted summary)
