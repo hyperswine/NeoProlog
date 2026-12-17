@@ -159,9 +159,7 @@ execute nonce resolver program query = observe query (resolver program shifted)
     shifted = query {queryNVars = queryNVars query + 2 + nonce `mod` 4}
 
 coreSolve :: Program -> Query -> Search
-coreSolve program query = case Core.solveQuery program query of
-  Nothing -> error "Core refused benchmark query"
-  Just items -> items
+coreSolve = Core.solveQuery
 
 force :: [Observation] -> IO ()
 force observations = () <$ evaluate (length (show observations))

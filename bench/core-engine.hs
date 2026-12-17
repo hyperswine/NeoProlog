@@ -1,19 +1,18 @@
 -- Parity and timing runner for the core engine.
 --
---   core-engine parity FILE...            every inline query: core vs reference vs machine
---   core-engine time FILE "query?" [N]    time N runs (default 3) on core, machine and reference
+--   core-engine parity FILE...            every inline query: core vs reference
+--   core-engine time FILE "query?" [N]    time N runs (default 3) on core and reference
 --   core-engine time --core FILE "query?" [N]   core only
 module Main (main) where
 
 import Control.Exception (evaluate)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, when)
 import Data.List (intercalate)
 import GHC.Clock (getMonotonicTimeNSec)
 import Infera hiding (main, solveQuery)
 import qualified Infera.Core as Core
 import Infera.Engine.Alpha (alphaText)
 import qualified Infera.Engine.Reference as Reference
-import qualified Infera.Machine.Control as Machine
 import System.CPUTime (getCPUTime)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -71,27 +70,19 @@ parityFileWith limit file = do
     Right (program, queries) -> do
       counts <- forM queries $ \query -> do
         let reference = observe query (Reference.solveQuery program query)
-            machine = observe query (Machine.solveQuery program query)
-            core = fmap (observe query) (maybe Core.solveQuery Core.solveQueryWith limit program query)
+            observed = observe query (maybe Core.solveQuery Core.solveQueryWith limit program query)
             shown = intercalate ", " (map show (queryGoals query))
         outcome <- Core.coreOutcome program query
-        case core of
-          Nothing -> putStrLn ("  skip (" ++ maybe "?" id (Core.coreSupports program query) ++ "): " ++ shown) >> pure 0
-          Just observed -> do
-            let okReference = observed == reference
-                okMachine = observed == machine
-                how = case outcome of
-                  Right _ -> "ok  "
-                  Left reason -> "fell back (" ++ reason ++ ")"
-            if okReference && okMachine
-              then putStrLn ("  " ++ how ++ " " ++ shown) >> pure 0
-              else do
-                putStrLn ("  FAIL " ++ shown)
-                unless okReference $ do
-                  putStrLn ("    reference: " ++ show reference)
-                  putStrLn ("    core:      " ++ show observed)
-                unless okMachine $ putStrLn ("    machine:   " ++ show machine)
-                pure 1
+        let how = case outcome of
+              Right _ -> "ok  "
+              Left reason -> "on the reference engine (" ++ reason ++ ")"
+        if observed == reference
+          then putStrLn ("  " ++ how ++ " " ++ shown) >> pure 0
+          else do
+            putStrLn ("  FAIL " ++ shown)
+            putStrLn ("    reference: " ++ show reference)
+            putStrLn ("    core:      " ++ show observed)
+            pure 1
       putStrLn (file ++ ": " ++ show (length queries) ++ " queries")
       pure (sum counts)
 
@@ -104,7 +95,7 @@ timeFileWith limit file queryText runs = do
       fresh <- either (\e -> hPutStrLn stderr e >> exitFailure) pure (parseQuery queryText)
       cpu0 <- getCPUTime
       wall0 <- getMonotonicTimeNSec
-      let observed = observe fresh (maybe (error "no") id (maybe Core.solveQuery Core.solveQueryWith limit program fresh))
+      let observed = observe fresh (maybe Core.solveQuery Core.solveQueryWith limit program fresh)
       _ <- evaluate (length (show observed))
       wall1 <- getMonotonicTimeNSec
       cpu1 <- getCPUTime
@@ -120,8 +111,8 @@ timeFile coreOnly file queryText runs = do
       Left err -> hPutStrLn stderr err >> exitFailure
       Right query -> do
         let engines =
-              [("core", \p q -> maybe (error ("outside the core subset: " ++ maybe "?" id (Core.coreSupports p q))) id (Core.solveQuery p q))]
-                ++ (if coreOnly then [] else [("machine", Machine.solveQuery), ("reference", Reference.solveQuery)])
+              [("core", Core.solveQuery)]
+                ++ (if coreOnly then [] else [("reference", Reference.solveQuery)])
         forM_ engines $ \(name, solve) -> do
           forM_ [1 .. runs] $ \i -> do
             -- Re-parse per run so that the lazy result is not shared.

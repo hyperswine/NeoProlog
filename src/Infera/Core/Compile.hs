@@ -1813,9 +1813,6 @@ compileGoal ctx term = case term of
       ea <- compileExpr ctx a
       eb <- compileExpr ctx b
       pure (GCmp op ea eb (exprPlan ea) (exprPlan eb))
-    unsupported what = do
-      if ctxDynamic ctx then pure () else modifyIORef' (ctxProblems ctx) (what :)
-      pure (GUnsupported term)
     userCall f as = case Map.lookup (f, length as) (ctxPreds ctx) of
       Just ref
         | Just p <- P.lookupPredOrDefault (f, length as) (ctxProgram ctx), P.predIsTabled (ctxProgram ctx) p ->

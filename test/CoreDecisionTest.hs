@@ -40,12 +40,8 @@ assertParity indexed unindexed query = do
   let expected = observe query (Reference.solveQuery unindexed query)
   observe query (Reference.solveQuery indexed query) === expected
   forM_ [indexed, unindexed] $ \program -> do
-    case Core.solveQuery program query of
-      Nothing -> failure
-      Just items -> observe query items === expected
-    case Core.solveQueryWith 1 program query of
-      Nothing -> failure
-      Just items -> observe query items === expected
+    observe query (Core.solveQuery program query) === expected
+    observe query (Core.solveQueryWith 1 program query) === expected
     outcome <- evalIO (Core.coreOutcome program query)
     case outcome of
       Left reason -> annotate reason >> failure

@@ -133,18 +133,4 @@ jobs:
             "$infera_example_runner" --case "$infera_example_case" --batch 1 +RTS -T -RTS
           done
       - run: python3 -m unittest discover -s test -p '*bench_harness_test.py'
-      - run: python3 bench/check-tail-memory.py "$(cabal list-bin bench:machine-tail --enable-optimization=2)" --quick --output /tmp/infera-tail-memory.jsonl
-      - run: python3 bench/check-tail-memory.py "$(cabal list-bin bench:machine-tail --enable-optimization=2)" --backend bytecode --quick --output /tmp/infera-bytecode-tail-memory.jsonl
-      - run: '"$(cabal list-bin bench:machine-minefield --enable-optimization=2)" --engine native --phase ordinary --size 16 --bombs 50 --timeout 120'
-      - run: '"$(cabal list-bin bench:machine-minefield --enable-optimization=2)" --engine bytecode --phase ordinary --size 16 --bombs 50 --timeout 120 --measured'
-      - run: '"$(cabal list-bin bench:machine-bytecode --enable-optimization=2)"'
-      - name: Check cold and warm predicate caches
-        shell: bash
-        run: |
-          infera_cache_runner="$(cabal list-bin bench:machine-cache --enable-optimization=2)"
-          "$infera_cache_runner" --engine bytecode --phase cold --case helper-1000
-          "$infera_cache_runner" --engine bytecode --phase warm --case helper-1000
-          "$infera_cache_runner" --engine bytecode --phase cold --case controls
-          "$infera_cache_runner" --engine bytecode --phase warm --case controls --batch 20
-      - run: '"$(cabal list-bin bench:machine-breadboard --enable-optimization=2)" --batch 10'
       - run: INFERA_BIN="$(cabal list-bin exe:infera --enable-optimization=2)" sh bench/run.sh --engine infera --case fib --runs 1 --warmup 0 --timeout 30 --json

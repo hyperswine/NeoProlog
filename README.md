@@ -523,77 +523,43 @@ cd lsp && npm install && npm run install-extension
 
 Normal CLI and REPL queries run on the core resolution engine: compiled head
 and body plans, tagged heap cells, argument registers, a conditional trail,
-explicit continuations and compacting collection. Tracing and the goal-level
-library APIs still use the earlier machine. Unsupported core constructs
-restart on that machine and skip already-delivered search items.
+explicit continuations and compacting collection. The reference engine, a plain
+lazy-list resolver, runs programs with attributed variables (which includes
+`std/coroutine`) or negation through tabled recursion, and traced queries. The
+tests compare the two.
 
 Start with the [documentation index](docs/README.md) or the
 [current engine guide](docs/2026-10-17-ENGINE.md). The
 [performance overview](docs/2026-10-15-PERFORMANCE.md) links to checked results,
 dated reports and raw measurements. The
-[engine roadmap](docs/2026-10-16-ENGINE-ROADMAP.md) records the earlier machine/bytecode
-plan; its historical backend decisions do not describe the current default.
+[engine roadmap](docs/2026-10-16-ENGINE-ROADMAP.md) records the plan behind an
+earlier machine, which 3.0 removed.
 
 ## Layout
 
 ```
 src/Infera/Syntax.hs    terms, declarations, parser, printer
 src/Infera/Unify.hs     substitutions, unification, renaming
-src/Infera/Compile.hs   head matching, allocation plans and pure control instructions
-src/Infera/Compile/Cache.hs lazy clause plans with exact source witnesses
-src/Infera/Machine/Heap.hs paged heap/trail and immutable snapshots
-src/Infera/Machine/Bridge.hs logical variables and complete solver-state adapters
-src/Infera/Machine/Control.hs native task/choice stacks, scopes and immutable resume
-src/Infera/Machine/CLP.hs native binding transactions over persistent propagation
-src/Infera/Machine/Tail.hs closed first-order call-graph proof for tail reuse
-src/Infera/Machine/Builtins.hs native builtin dispatch and dynamic fact operations
-src/Infera/Machine/Bytecode.hs specialized head matching and deferred body construction
-src/Infera/Machine/Table.hs native variant-table producers and fixedpoint iteration
-src/Infera/Machine/Trace.hs opt-in execution events and source metadata
 src/Infera/Arith.hs     numeric evaluation
 src/Infera/CLP.hs       domains, linear constraints, propagation
 src/Infera/Program.hs   predicate table, indexes, signatures, flags
 src/Infera/Infer.hs     sort / mode / determinism / recursion analysis
 src/Infera/Diagnostic.hs source-aware compiler diagnostics and JSON output
-src/Infera/Engine.hs    public solver facade over the machine
-src/Infera/Engine/Reference.hs retained reference resolver and shared public result types
+src/Infera/Engine.hs    chooses the engine for a query
+src/Infera/Core.hs      the core engine: entry points; the rest is in src/Infera/Core/
+src/Infera/Engine/Reference.hs reference engine, tracing and the shared result types
+src/Infera/Trace.hs     trace events and clause sources
 src/Infera/Module.hs    neoprolog.conf and imports
 src/Infera/Repl.hs      interactive loop
 test/InferaTest.hs      hedgehog test suite
 test/CorrectnessTest.hs generated correctness tests with independent models
 test/InferenceTest.hs   inferred pruning compared with unpruned execution
-test/MachineHeapTest.hs heap unification, rollback and snapshots compared with the reference
-test/MachineControlTest.hs ordered control streams, adapters and retained snapshots
-test/MachineSubsearchTest.hs native call/once/not/if/findall and scoped state retention
-test/MachineCLPTest.hs native propagation, labeling, rollback and immutable resumes
-test/MachineBreadboardTest.hs native placer compared with exhaustive and independent grids
-test/MachineTailTest.hs tail reuse, live roots, immutable resumes and conservative fallbacks
-test/MachineStructuredTailTest.hs free/structured tail arguments, sharing and declared contract fallbacks
-test/MachineReclaimTest.hs generated raw-root, complete-store and reclamation models
-test/MachineGeneralTailTest.hs mutual/helper tail reuse with live choices and scopes
-test/MachineInternalTailTest.hs tail retirement with parked retries, late errors and success barriers
-test/MachineSnapshotTest.hs independent frozen rollback snapshots across collection
-test/MachineBuiltinTest.hs native builtin and dynamic fact parity
-test/MachineTableTest.hs native tabling and producer parity
-test/MachineTailProofTest.hs closed call-graph proof and tail-reuse exclusions
-test/MachineTraceTest.hs trace parity, source locations, frames and cut boundaries
-test/MachineGraphReuseTest.hs shared argument graphs and normalization compatibility
-test/MachineNormalizeTest.hs generated raw graph normalization, alias and scalar-bit parity
-test/CompileTest.hs     generated compiler register contracts and fallback boundaries
-test/MachineBytecodeTest.hs interpreted/bytecode/reference parity and immutable resumes
-test/MachineTypedBuiltinTest.hs generated arithmetic/CLP operand and transaction parity
-test/MachineHeadTest.hs whole-head CLP transactions, raw IDs, register sharing and snapshots
-test/MachineLifetimeTest.hs pending body roots, register reuse and incremental allocation parity
-test/MachineCompiledControlTest.hs generated control trees, cut barriers, scopes and trace parity
-test/MachineEnvironmentTest.hs branch-owned environments and graph relocation models
-test/MachineGeneralReclaimTest.hs non-tail collection with contracts, cuts and effects
+test/CoreTest.hs        both engines over test/core and the examples
+test/Parity*Test.hs     generated programs and queries compared between the engines
+test/TraceTest.hs       trace events, source locations, frames and cut boundaries
 test/PerformanceDiagnosticTest.hs generated performance-advice models and precise source locations
 examples/               stdlib, v2_decls, v2_clp, v2_tabling, breadboard (CLP placer), jumpman (one rule set: verify / solve / play / generate), the classics above, ...
 bench/                  engine benchmarks (infera vs swipl vs scryer)
-bench/check-tail-memory.py fresh-process residency gate, including CI quick mode
-bench/machine-minefield.hs validated larger minefield setup/generation regression runner
-bench/machine-bytecode.hs serial checked reference/interpreted/bytecode comparison
-bench/machine-cache.hs fresh-process cold/warm predicate-cache comparison
 docs/README.md          documentation index
 docs/                   dated design notes and reports, indexed in docs/README.md
 docs/data/              raw JSONL and TSV benchmark records
@@ -626,16 +592,12 @@ and aliased heads, declaration alternatives, long dependencies, controls and
 cuts; positive controls keep useful conditional semidet optimisations enabled.
 
 Core acceptance compares ordered answers, output, errors and exhaustion
-against both the reference resolver and the earlier machine, and replays
+against the reference engine, and replays
 fixtures with frequent collection. Dedicated regressions cover declared tail
 recursion and collection workspace growth. The
 [reverse report](docs/2026-10-17-ENGINE-REVERSE.md) records
 the completed 391-property suite, all 296 example/parity queries, 61 LSP tests
 and 34 benchmark-harness tests.
-
-The older machine remains covered for tracing, fallback and goal-level APIs.
-Its detailed [machine/bytecode validation history](docs/2026-10-17-LEGACY-MACHINE-VALIDATION.md)
-is kept separately from the current execution guide.
 
 ```sh
 cabal build all
@@ -673,100 +635,6 @@ Breadboard scoring and optima have independent arithmetic and exhaustive models.
 Run `python3 test/bench.py "$(cabal list-bin exe:infera)"` for validated local
 timings; see [benchmark results and scope](docs/2026-10-15-PERFORMANCE.md). Timing thresholds
 are not correctness gates.
-
-The optional machine/reference breadboard benchmark loads and checks the
-program once, then validates one warmup and three measured executions per
-engine/case with a 30-second timeout:
-
-```sh
-cabal bench machine-breadboard --offline --enable-optimization=2 --benchmark-options='+RTS -T -RTS'
-```
-
-It reports wall/CPU samples, source fingerprint and compiler/platform metadata.
-The measured work includes execution, projection and result validation, and
-excludes parsing, loading and inference. This scope differs from CLI startup
-benchmarks. Failed, exhausted or invalid results do not produce a timing row;
-there is no CI timing threshold or bounded-residency claim.
-
-The opt-in compiler comparison runs first-order helper-dispatch, structured
-list/constructor and structured-head workloads serially through Reference,
-Interpreted and Bytecode:
-
-```sh
-cabal bench machine-bytecode --offline --enable-optimization=2 --benchmark-options='+RTS -T -RTS'
-```
-
-It checks an independent result model and the complete ordered
-answer/residual/output/error/exhaustion stream, with one warmup and three
-validated samples per engine/case under explicit 30-second budgets. Distinct
-unused variable bases prevent sharing an evaluated pure search across samples.
-An untimed measured probe requires positive compiled-activation, instruction and
-direct-call counters and reports head-constructor avoidance and register usage.
-These VM counters describe accepted activations only; rejected head attempts
-return no activation statistics. Ordinary timed runs disable counter sampling.
-The untimed compiled probe warms reached immutable predicate plans. Timing
-includes fresh per-query dispatch/tail setup, execution, projection and validation,
-excluding program parsing/checking and CLI startup. The runner records its
-source fingerprint, compiler, platform and build scope, with no speed threshold.
-
-`machine-cache` separates the first compiled query from a query after one
-checked warmup. Each invocation emits one checked sample and runs its measured
-path probe after timing; every search has fresh logical state. Run each sample
-in a fresh process, for example:
-
-```sh
-cabal bench machine-cache --offline --enable-optimization=2 --benchmark-options='--engine bytecode --phase cold --case helper-1000'
-cabal bench machine-cache --offline --enable-optimization=2 --benchmark-options='--engine bytecode --phase warm --case minefield-16'
-```
-
-Cases cover helper dispatch with 0/100/1,000 unused predicates, structured heads,
-compiled opaque control (combined and arithmetic/once/negation/conditional splits),
-core reverse/loop/Fibonacci/queens workloads and the 16x16 minefield acceptance grid. Reference and
-explicit Interpreted selection remain available for comparisons.
-
-Warm control and breadboard comparisons can batch fresh validated queries to
-reduce timer noise. Cold cache samples require batch size one; each warm batch
-query still starts with a fresh heap, store, tables and dynamic facts. Runners
-report both total and per-query time, using bounded unused variable bases
-behind distinct opaque nonces to avoid reusing evaluated searches:
-
-```sh
-cabal bench machine-cache --offline --enable-optimization=2 --benchmark-options='--engine bytecode --phase warm --case controls --batch 100'
-cabal bench machine-breadboard --offline --enable-optimization=2 --benchmark-options='--batch 100'
-```
-
-`bench/runtime-compare.py` compares the explicit bytecode backend with installed
-SWI and Scryer on equivalent, independently checked control and core workloads.
-Pass the built `machine-cache` pathname with `--infera-runner`, and optional
-`--swipl`/`--scryer` paths. Loading, startup and one checked warmup are outside
-timing; every timed query drains and validates its result. Increase `--batch`
-when millisecond clock resolution is too coarse. Scryer reports loaded CPU
-only; the runner leaves loaded wall time unavailable. The bytecode default
-requires roughly 2× or better than at least one engine across representative
-workloads, alongside the roadmap's correctness and residency gates.
-
-The separate tail runner verifies and fully drains one query per fresh process:
-
-```sh
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='1000000 +RTS -T -s -RTS'
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='1000000 --unmeasured +RTS -T -s -RTS'
-# A free output variable or a fixed structured input with a shared leaf:
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='100000 --case result +RTS -T -s -RTS'
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='100000 --case structured --unmeasured +RTS -T -s -RTS'
-# Tail reuse with mutual recursion, a caller choice or an opaque scope:
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='100000 --case mutual --unmeasured +RTS -T -s -RTS'
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='100000 --case choice --unmeasured +RTS -T -s -RTS'
-cabal bench machine-tail --offline --enable-optimization=2 --benchmark-options='100000 --case once --unmeasured +RTS -T -s -RTS'
-```
-
-Repeat at 10k and 100k iterations to compare memory growth. Its JSON separates
-machine high-water counters from RTS process residency; normal execution
-avoids counter sampling. Cumulative allocated bytes still grow with work.
-`--case ground` retains the historical scalar fixture and is the default;
-`result` and `structured` validate their corresponding output bindings too.
-Additional cases are `mutual`, `helper`, `choice`, `once`, `call`, `if`,
-`findall`, `clp`, `cached` and `dynamic`, covering the current collection
-contexts with independently checked expected results.
 
 Failures print a seed and shrink path. To replay a counterexample, open
 `cabal repl infera-test` and call `replay "PROPERTY NAME" (Seed VALUE GAMMA)

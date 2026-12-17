@@ -87,13 +87,9 @@ prop_retained_answers = unit $ do
   (program, _) <- evalEither loaded
   query <- evalEither (parseQuery "branch Out?")
   other <- evalEither (parseQuery "constraint_undo Out?")
-  items <- case Core.solveQueryWith 1 program query of
-    Just stream -> pure stream
-    Nothing -> annotate "core rejected the retained-answer query" >> failure
-  another <- case Core.solveQueryWith 1 program other of
-    Just stream -> pure stream
-    Nothing -> annotate "core rejected the interleaved query" >> failure
-  let first = take 1 (observed query items)
+  let items = Core.solveQueryWith 1 program query
+      another = Core.solveQueryWith 1 program other
+      first = take 1 (observed query items)
   saved <- evalIO (evaluate (length (show first)))
   assert (saved > 0)
   observed other another === observed other (Reference.solveQuery program other)

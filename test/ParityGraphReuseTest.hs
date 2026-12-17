@@ -3,18 +3,17 @@
 -- Reusing a heap argument graph must preserve reference normalization at
 -- observable shallow-syntax boundaries. The ordinary ground-list path should
 -- avoid copying every remaining suffix into each recursive activation.
-module MachineGraphReuseTest (machineGraphReuseGroup) where
+module ParityGraphReuseTest (parityGraphReuseGroup) where
 
 import Control.Monad (forM_)
 import qualified Data.IntMap.Strict as IM
 import Hedgehog hiding (Var)
 import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
-import Infera.CLP (emptyStore, stSubst)
+import Infera.CLP (stSubst)
 import qualified Infera.Engine.Reference as Reference
 import Infera.Error
-import qualified Infera.Machine.Control as Machine
-import qualified Infera.Machine.Heap as Heap
+import qualified Infera.Core as Core
 import Infera.Program (Program)
 import Infera.Syntax
 import Infera.Unify (canonicalize, deepWalk, emptySubst)
@@ -68,7 +67,7 @@ observe query = map event
 
 compareQuery :: Program -> Query -> PropertyT IO Reference.Search
 compareQuery program query = do
-  let actual = Machine.solveQuery program query
+  let actual = Core.solveQuery program query
   observe query actual === observe query (Reference.solveQuery program query)
   pure actual
 
@@ -138,28 +137,6 @@ prop_generated_nested_bound_error_syntax = withTests 200 . property $ do
   let expected = deepWalk (IM.singleton 1 (Atom "bound")) wrapped
   observe query items === [Error (TypeError "string" expected)]
 
-prop_shallow_errors_preserve_nested_bindings_and_alias_ids :: Property
-prop_shallow_errors_preserve_nested_bindings_and_alias_ids = unit $ do
-  program <- load
-  forM_
-    [ "A = done, bad (box A)?",
-      "A = B, bad (box B)?",
-      "A = (box done), bad (box A)?",
-      "A = done, check (pair A A)?",
-      "A = B, B = done, bad [A, B]?"
-    ] $ \source -> compareText program source >> pure ()
-  -- Accepted caller states may direct an alias toward a larger logical ID;
-  -- graph reuse must preserve that representative in the shallow error term.
-  let environment = Reference.mkEnv program
-      state = (Reference.initialState 2)
-        {Reference.ssStore = emptyStore {stSubst = IM.singleton 0 (Var 1)}}
-      goals = [Compound "bad" [Compound "box" [Var 0]]]
-      query = Query goals [("A", 0), ("B", 1)] 2
-  observe query (Machine.solveGoals environment 20 state goals)
-    === observe query (Reference.solveGoals environment 20 state goals)
-  observe query (Machine.solveGoals environment 20 state goals)
-    === [Error (TypeError "string" (Compound "box" [Var 1]))]
-
 prop_control_shaped_data_is_normalized_before_user_call :: Property
 prop_control_shaped_data_is_normalized_before_user_call = unit $ do
   program <- load
@@ -185,55 +162,9 @@ prop_control_shaped_data_is_normalized_before_user_call = unit $ do
   [problem | Reference.BranchError problem <- cutItems] === []
   length [() | Reference.Found _ <- cutItems] === 1
 
--- This is an ordinary non-tail recursion: the addition must run on return.
--- A copied remaining suffix at every call needs quadratic heap cells; graph
--- reuse needs only the original list and a fixed amount per activation.
-prop_non_tail_ground_list_uses_linear_heap_cells :: Property
-prop_non_tail_ground_list_uses_linear_heap_cells = unit $ do
-  program <- load
-  let count = 512 :: Int
-      query = Query [Compound "length" [mkList (replicate count (Atom "item")) Nothing, Var 0]] [("N", 0)] 1
-  initial <- evalEither (Machine.startMeasured program query)
-  (items, final) <- evalEither (drain initial)
-  Reference.summarizeSearch query items === Reference.solveAll program query
-  [deepWalk (stSubst (Reference.ssStore state)) (Var 0) | Reference.Found state <- items] === [IntLit (fromIntegral count)]
-  let metrics = Machine.checkpointMetrics final
-  annotateShow metrics
-  Machine.metricTailCalls metrics === 0
-  assert (Machine.metricMaxTasks metrics >= count)
-  assert (Machine.metricMaxHeapCells metrics <= 64 * count + 2048)
-
-prop_reused_graph_checkpoints_remain_independent :: Property
-prop_reused_graph_checkpoints_remain_independent = unit $ do
-  program <- load
-  query <- evalEither (parseQuery "copy (pair A A) R, (A = first ; A = second)?")
-  initial <- evalEither (Machine.start program query)
-  first <- evalEither (Machine.resume initial)
-  case first of
-    Machine.Finished -> failure
-    Machine.Yield retained next -> do
-      (following, _) <- evalEither (drain next)
-      (repeated, _) <- evalEither (drain next)
-      (allItems, _) <- evalEither (drain initial)
-      observe query following === observe query repeated
-      observe query (retained : following) === observe query allItems
-      observe query allItems === observe query (Reference.solveQuery program query)
-
-drain :: Machine.Checkpoint -> Either Heap.HeapError (Reference.Search, Machine.Checkpoint)
-drain checkpoint = do
-  step <- Machine.resume checkpoint
-  case step of
-    Machine.Finished -> Right ([], checkpoint)
-    Machine.Yield item next -> do
-      (rest, final) <- drain next
-      Right (item : rest, final)
-
-machineGraphReuseGroup :: Group
-machineGraphReuseGroup = Group "machine argument graph reuse"
-  [ ("generated_structured_free_graphs", prop_generated_structured_free_graphs),
-    ("generated_nested_bound_error_syntax", prop_generated_nested_bound_error_syntax),
-    ("shallow_errors_preserve_nested_bindings_and_alias_ids", prop_shallow_errors_preserve_nested_bindings_and_alias_ids),
-    ("control_shaped_data_is_normalized_before_user_call", prop_control_shaped_data_is_normalized_before_user_call),
-    ("non_tail_ground_list_uses_linear_heap_cells", prop_non_tail_ground_list_uses_linear_heap_cells),
-    ("reused_graph_checkpoints_remain_independent", prop_reused_graph_checkpoints_remain_independent)
+parityGraphReuseGroup :: Group
+parityGraphReuseGroup = Group "engine parity: graphreuse"
+  [ ("generated_structured_free_graphs", prop_generated_structured_free_graphs)
+  , ("generated_nested_bound_error_syntax", prop_generated_nested_bound_error_syntax)
+  , ("control_shaped_data_is_normalized_before_user_call", prop_control_shaped_data_is_normalized_before_user_call)
   ]

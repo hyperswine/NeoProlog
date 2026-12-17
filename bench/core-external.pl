@@ -77,7 +77,7 @@ primes(N, K) :- range(2, N, L), sieve(L, Ps), len(Ps, K).
 % Current Core's loaded-query external comparison, 2026-10-18.
 % The prefix of this file is a byte-for-byte copy of bench/bench.pl.
 % Algorithms and inputs match bench/core-major.hs; reverse uses 100 repeats,
-% unlike bench/run.py and the older runtime-compare.pl, which use 3000.
+% unlike bench/run.py, which uses 3000.
 
 external_case('core-nrev', Result) :-
     once((bench_nrev(100), range(1, 30, L), nrev(L, Result))).

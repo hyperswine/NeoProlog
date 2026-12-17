@@ -43,10 +43,8 @@ import qualified Data.IntSet as IS
 import Data.List (foldl')
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Infera.Compile.Cache (ClauseCache, emptyClauseCache)
-import qualified Infera.Compile.Cache as ClauseCache
 import Infera.Error (PredKey)
-import Infera.Machine.Trace.Types (SourceMap, emptySourceMap)
+import Infera.Trace (SourceMap, emptySourceMap)
 import Infera.Syntax
 
 -- ─── INDEXING ────────────────────────────────────────────────────────────────
@@ -150,8 +148,6 @@ data Pred = Pred
   { predKey :: PredKey,
     predClauses :: IntMap Clause,
     -- | Lazy source-only plans, shared by immutable predicate versions.
-    -- Cache lookup validates the source even after direct record edits.
-    predClauseCache :: ClauseCache,
     predIndex :: [ArgIndex],
     -- | Declared mode signatures (alternatives), in declaration order.
     predDecls :: [Signature],
@@ -189,7 +185,6 @@ newPred k@(_, arity) =
   Pred
     { predKey = k,
       predClauses = IM.empty,
-      predClauseCache = emptyClauseCache,
       predIndex = replicate arity (ArgIndex Map.empty IS.empty),
       predDecls = [],
       predFlags = [],
@@ -285,7 +280,6 @@ addClause c prog = case clauseKey c of
          in p
               { predMeasuredTotal = Nothing,
                 predClauses = clauses',
-                predClauseCache = ClauseCache.insertClause n c (predClauseCache p),
                 predIndex = idx'
               }
 

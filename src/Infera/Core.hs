@@ -1,7 +1,7 @@
 -- | The core resolution engine behind the public lazy 'Search' boundary.
 --
--- 'solveQuery' returns the same immutable item stream as the reference and
--- the existing machine. Internally one mutable machine runs in 'IO' and the
+-- 'solveQuery' returns the same immutable item stream as the reference
+-- engine. Internally one mutable machine runs in 'IO' and the
 -- list is produced by interleaved resumption: each element forces the
 -- previous one, so the sequence is a function of the program and query
 -- alone, consuming a prefix is safe, and a retained 'Found' state stays
@@ -9,65 +9,47 @@
 module Infera.Core
   ( solveQuery,
     solveQueryWith,
-    solveQueryOrFallback,
     coreSupports,
     coreOutcome,
   )
 where
 
-import Infera.AttributeSupport (attributeNames)
 import Infera.Stratification (needsReference)
-import Data.List (isInfixOf)
 import qualified Infera.Engine.Reference as Reference
 import Infera.Syntax (queryGoals)
 import Infera.Core.Compile (CoreProgram (..), Unsupported (..), compileProgram, programScope)
 import Infera.Core.Run (Step (..), runCore, runCoreWith)
 import Infera.Engine.Reference (Search)
-import qualified Infera.Machine.Control as Machine
 import Infera.Program (Program)
 import Infera.Syntax (Query)
 import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 
--- | Solve on the core. A construct the core cannot execute abandons the
--- run and the remaining items come from the existing machine, skipping the
--- prefix already produced; solving is a pure function of program and
--- query, so the two prefixes agree. (Nothing is reserved for a future
--- program-level rejection; every program currently starts on the core.)
-solveQuery :: Program -> Query -> Maybe Search
-solveQuery program query | needsReference program (queryGoals query) = Just (Reference.solveQuery program query)
-solveQuery program query = unsafePerformIO $ do
-  (_, first) <- runCore program query
-  Just <$> stream (0 :: Int) first
-  where
-    stream produced next = unsafeInterleaveIO $ do
-      step <- next
-      case step of
-        Stop -> pure []
-        Yield item continue -> (item :) <$> stream (produced + 1) continue
-        Abandon reason -> pure (drop produced (if any (`isInfixOf` reason) attributeNames
-          then Reference.solveQuery program query else Machine.solveQuery program query))
-{-# NOINLINE solveQuery #-}
+-- | Solve a query. Programs that need attributed variables or the
+-- well-founded semantics run on the reference engine. A goal on attributes
+-- that only a running program builds is found during the run: the rest of
+-- the stream then comes from the reference engine, without the items already
+-- produced. Solving is a function of program and query, so both agree on
+-- that prefix.
+solveQuery :: Program -> Query -> Search
+solveQuery = solveWith runCore
 
 -- | 'solveQuery' with an explicit initial collection threshold in cells.
-solveQueryWith :: Int -> Program -> Query -> Maybe Search
-solveQueryWith _ program query | needsReference program (queryGoals query) = Just (Reference.solveQuery program query)
-solveQueryWith limit program query = unsafePerformIO $ do
-  (_, first) <- runCoreWith limit program query
-  Just <$> stream (0 :: Int) first
+solveQueryWith :: Int -> Program -> Query -> Search
+solveQueryWith limit = solveWith (runCoreWith limit)
+
+solveWith :: (Program -> Query -> IO (a, IO Step)) -> Program -> Query -> Search
+solveWith _ program query | needsReference program (queryGoals query) = Reference.solveQuery program query
+solveWith start program query = unsafePerformIO $ do
+  (_, first) <- start program query
+  stream (0 :: Int) first
   where
     stream produced next = unsafeInterleaveIO $ do
       step <- next
       case step of
         Stop -> pure []
         Yield item continue -> (item :) <$> stream (produced + 1) continue
-        Abandon reason -> pure (drop produced (if any (`isInfixOf` reason) attributeNames
-          then Reference.solveQuery program query else Machine.solveQuery program query))
-{-# NOINLINE solveQueryWith #-}
-
--- | The core when it applies, otherwise the existing machine.
-solveQueryOrFallback :: Program -> Query -> Search
-solveQueryOrFallback program query =
-  maybe (Machine.solveQuery program query) id (solveQuery program query)
+        Abandon _ -> pure (drop produced (Reference.solveQuery program query))
+{-# NOINLINE solveWith #-}
 
 -- | Nothing when every construct of this program and query runs on the
 -- core, otherwise the first one that would make a run fall back. The program

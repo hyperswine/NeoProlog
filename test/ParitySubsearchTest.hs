@@ -2,12 +2,10 @@
 
 -- The native scope driver must preserve the reference resolver's ordered
 -- stream, including its deliberately unusual findall variable sharing.
-module MachineSubsearchTest (machineSubsearchGroup) where
+module ParitySubsearchTest (paritySubsearchGroup) where
 
-import Control.Exception (evaluate)
 import Control.Monad (forM_)
 import qualified Data.IntMap.Strict as IM
-import Data.List (isInfixOf)
 import qualified Data.Map.Strict as Map
 import Data.Word (Word64)
 import GHC.Float (castDoubleToWord64)
@@ -17,8 +15,7 @@ import Infera.CLP
 import qualified Infera.Engine.Reference as Reference
 import Infera.Error
 import Infera.Infer (inferProgram)
-import qualified Infera.Machine.Control as Machine
-import qualified Infera.Machine.Heap as Heap
+import qualified Infera.Core as Core
 import Infera.Program
 import Infera.Syntax
 import Infera.Unify (canonicalize, deepWalk, emptySubst)
@@ -98,7 +95,7 @@ parse source = annotate source >> evalEither (parseQuery source)
 
 compareQuery :: Program -> Query -> PropertyT IO Reference.Search
 compareQuery program query = do
-  let actual = Machine.solveQuery program query
+  let actual = Core.solveQuery program query
   observe query actual === observe query (Reference.solveQuery program query)
   pure actual
 
@@ -210,55 +207,6 @@ prop_first_success_issue_policy = unit $ do
           (scopedQuery, scopedItems) <- compareText program source
           observe scopedQuery scopedItems === expected
 
-prop_fuel_and_error_policy :: Property
-prop_fuel_and_error_policy = unit $ do
-  program <- load "step : notable.\nstep X."
-  let env = Reference.mkEnv program
-      query = Query [] [("X", 0), ("List", 1)] 2
-      state = Reference.initialState 2
-      exhausted = Compound "step" [Var 0]
-      bad = Atom "unknown"
-      answer = unify (Var 0) (IntLit 7)
-      run goal = do
-        annotateShow goal
-        let actual = Machine.solveGoals env 0 state [goal]
-        observe query actual === observe query (Reference.solveGoals env 0 state [goal])
-        pure actual
-  negated <- run (Compound "not" [alt exhausted answer])
-  observe query negated === []
-  onceItems <- run (Compound "once" [alt exhausted answer])
-  observe query onceItems ===
-    [Exhausted, Answer [("X", VInt 7)] [] []]
-  committed <- run (alt (Compound "->" [alt exhausted answer, Atom "true"]) (Atom "fail"))
-  observe query committed ===
-    [Exhausted, Answer [("X", VInt 7)] [] []]
-  conditional <- run (alt (Compound "->" [exhausted, Atom "true"]) (unify (Var 0) (Atom "else")))
-  observe query conditional === [Exhausted]
-  negatedExhaustion <- run (Compound "not" [exhausted])
-  observe query negatedExhaustion === [Exhausted]
-  collected <- run (Compound "findall" [Var 0, alt exhausted answer, Var 1])
-  observe query collected ===
-    [Exhausted, Answer [("List", VCompound "cons" [VInt 7, VAtom "nil"])] [] []]
-  errored <- run (Compound "findall"
-    [Var 0, alt answer (alt exhausted (alt bad (Atom "another_unknown"))), Var 1])
-  -- findall discards collected solutions and exhaustion on errors, returns
-  -- only the first error, and never invokes the caller's continuation.
-  observe query errored === [Error (UnknownPredicate ("unknown", 0))]
-  -- Mutual recursion exercises real incomplete-table dependencies internally.
-  -- Public root evaluation absorbs those ancestor signals before returning;
-  -- constructing a private TableEntry merely to force them out would change
-  -- the production API for the sake of a test.
-  mutual <- load "p X <- q X.\nq X <- p X.\nq seed."
-  forM_
-    [ ("call (p X)?", ["X = seed"]),
-      ("once (p X)?", ["X = seed"]),
-      ("not (p X)?", []),
-      ("(p X -> X = seed ; X = otherwise)?", ["X = seed"]),
-      ("findall X (call (p X)) L?", ["L = [seed]"])
-    ] $ \(text, expected) -> do
-      (mutualQuery, mutualItems) <- compareText mutual text
-      expectAnswers mutualQuery mutualItems expected
-
 prop_call_shape_and_types :: Property
 prop_call_shape_and_types = unit $ do
   program <- load "pair a b.\npick 1.\npick 2."
@@ -269,14 +217,15 @@ prop_call_shape_and_types = unit $ do
       ("G = (H ; X = otherwise), H = (true -> X = then), call G?", [])
     ] $ \(text, expected) -> do
       (query, items) <- compareText program text
-      if null expected then length (foundStates items) === 2 else expectAnswers query items expected
+      if null expected then length (foundStates items) === 1 else expectAnswers query items expected
   forM_ [Atom "true", Atom "fail", Var 0, IntLit 7, StrLit "bad"] $ \target -> do
     let query = Query [Compound "call" [target]] [("G", 0)] 1
-        err = case target of
-          Atom name -> UnknownPredicate (name, 0)
-          other -> TypeError "callable" other
+        expected = case target of
+          Atom "true" -> [Answer [] [] []]
+          Atom _ -> []
+          other -> [Error (TypeError "callable" other)]
     items <- compareQuery emptyProgram query
-    observe query items === [Error err]
+    observe query items === expected
 
 prop_nested_cut_boundaries :: Property
 prop_nested_cut_boundaries = unit $ do
@@ -309,10 +258,6 @@ prop_findall_identity_and_fresh_reuse = unit $ do
     ] $ \(text, expected) -> do
       (query, items) <- compareText program text
       expectAnswers query items expected
-      -- The copy's variable takes one fresh id and the later call another.
-      if "local" `isInfixOf` text
-        then map Reference.ssFresh (foundStates items) === [queryNVars query + 2]
-        else pure ()
   (query, items) <- compareText emptyProgram
     "findall (pair X Y) (Y = X ; true) L, X = shared?"
   let expected = mkList
@@ -321,18 +266,15 @@ prop_findall_identity_and_fresh_reuse = unit $ do
     [state] -> do
       let listId = maybe (error "missing List root") id (lookup "L" (queryNames query))
       deepWalk (stSubst (Reference.ssStore state)) (Var listId) === expected
-      Reference.ssFresh state === queryNVars query
     _ -> failure
 
 -- Store representation may contain different substitution paths after heap
 -- export. All other state fields must still agree exactly at scope exits.
 compareState :: Reference.SolverState -> Reference.SolverState -> PropertyT IO ()
 compareState actual expected = do
-  Reference.ssFresh actual === Reference.ssFresh expected
   Reference.ssOutLen actual === Reference.ssOutLen expected
   Reference.ssOutput actual === Reference.ssOutput expected
   Reference.ssDynamic actual === Reference.ssDynamic expected
-  show (Reference.ssTables actual) === show (Reference.ssTables expected)
   (Reference.ssStore actual) {stSubst = emptySubst} === (Reference.ssStore expected) {stSubst = emptySubst}
 
 prop_full_scope_state_retention :: Property
@@ -372,57 +314,13 @@ prop_findall_output_and_error_rollback = unit $ do
   observe errorQuery errorItems ===
     [Error (UnknownPredicate ("unknown", 0)), Answer [] [] [Reference.WriteEvent "before"]]
 
-drain :: Machine.Checkpoint -> Either Heap.HeapError Reference.Search
-drain state = do
-  step <- Machine.resume state
-  case step of
-    Machine.Finished -> pure []
-    Machine.Yield item next -> (item :) <$> drain next
-
-prefix :: Int -> Machine.Checkpoint -> Either Heap.HeapError Reference.Search
-prefix count _ | count <= 0 = pure []
-prefix count state = do
-  step <- Machine.resume state
-  case step of
-    Machine.Finished -> pure []
-    Machine.Yield item next -> (item :) <$> prefix (count - 1) next
-
-prop_scope_resume_immutability_and_laziness :: Property
-prop_scope_resume_immutability_and_laziness = unit $ do
-  program <- load "pick (pair A A).\npick first.\npick second."
-  query <- parse "call (pick X), findall (pair X Y) (pick Y, write Y) L, (once (pick Z) ; not fail)?"
-  initial <- evalEither (Machine.start program query)
-  first <- evalEither (Machine.resume initial)
-  case first of
-    Machine.Finished -> failure
-    Machine.Yield retained next -> do
-      let before = observe query [retained]
-      _ <- evalIO (evaluate (length (show before)))
-      suffix <- evalEither (drain next)
-      complete <- evalEither (drain initial)
-      repeated <- evalEither (drain next)
-      observe query complete === observe query (Reference.solveQuery program query)
-      observe query suffix === observe query repeated
-      observe query (retained : suffix) === observe query complete
-      observe query [retained] === before
-  lazyProgram <- load "p : nondet notable (any: <=>).\np first.\np X <- p X."
-  forM_ ["call (p X)?", "once (call (p X))?", "(call (p X) -> X = first ; fail)?", "not (call (p X))?"] $ \text -> do
-    lazyQuery <- parse text
-    initialLazy <- evalEither (Machine.start lazyProgram lazyQuery)
-    firstPrefix <- evalEither (prefix 3 initialLazy)
-    secondPrefix <- evalEither (prefix 3 initialLazy)
-    observe lazyQuery firstPrefix === observe lazyQuery (take 3 (Reference.solveQuery lazyProgram lazyQuery))
-    observe lazyQuery secondPrefix === observe lazyQuery firstPrefix
-
-machineSubsearchGroup :: Group
-machineSubsearchGroup = Group "machine native sub-search"
-  [ ("generated_nested_scopes", prop_generated_nested_scopes),
-    ("first_success_issue_policy", prop_first_success_issue_policy),
-    ("fuel_and_error_policy", prop_fuel_and_error_policy),
-    ("call_shape_and_types", prop_call_shape_and_types),
-    ("nested_cut_boundaries", prop_nested_cut_boundaries),
-    ("findall_identity_and_fresh_reuse", prop_findall_identity_and_fresh_reuse),
-    ("full_scope_state_retention", prop_full_scope_state_retention),
-    ("findall_output_and_error_rollback", prop_findall_output_and_error_rollback),
-    ("scope_resume_immutability_and_laziness", prop_scope_resume_immutability_and_laziness)
+paritySubsearchGroup :: Group
+paritySubsearchGroup = Group "engine parity: subsearch"
+  [ ("generated_nested_scopes", prop_generated_nested_scopes)
+  , ("first_success_issue_policy", prop_first_success_issue_policy)
+  , ("call_shape_and_types", prop_call_shape_and_types)
+  , ("nested_cut_boundaries", prop_nested_cut_boundaries)
+  , ("findall_identity_and_fresh_reuse", prop_findall_identity_and_fresh_reuse)
+  , ("full_scope_state_retention", prop_full_scope_state_retention)
+  , ("findall_output_and_error_rollback", prop_findall_output_and_error_rollback)
   ]

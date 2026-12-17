@@ -13,35 +13,8 @@ import BreadboardTest (breadboardGroup)
 import TablingTest (tablingGroup)
 import TerminationTest (terminationGroup)
 import WellFoundedTest (wellFoundedGroup)
-import MachineHeapTest (machineHeapGroup)
-import MachineControlTest (machineControlGroup)
-import MachineSubsearchTest (machineSubsearchGroup)
-import MachineCLPTest (machineCLPGroup)
-import MachineBreadboardTest (machineBreadboardGroup)
-import MachineTailTest (machineTailGroup)
-import MachineReclaimTest (machineReclaimGroup)
 import PerformanceDiagnosticTest (performanceDiagnosticGroup)
-import MachineStructuredTailTest (machineStructuredTailGroup)
-import MachineBuiltinTest (machineBuiltinGroup)
-import MachineTableTest (machineTableGroup)
-import MachineSnapshotTest (machineSnapshotGroup)
-import MachineGeneralTailTest (machineGeneralTailGroup)
-import MachineTailProofTest (machineTailProofGroup)
-import MachineTraceTest (machineTraceGroup)
-import MachineGraphReuseTest (machineGraphReuseGroup)
-import MachineEnvironmentTest (machineEnvironmentGroup)
-import MachineGeneralReclaimTest (machineGeneralReclaimGroup)
-import MachineInternalTailTest (machineInternalTailGroup)
-import MachineNormalizeTest (machineNormalizeGroup)
-import CompileTest (compileGroup)
 import JitEncodingTest (jitEncodingGroup, jitNativeGroup)
-import MachineBytecodeTest (machineBytecodeGroup)
-import MachineBytecodeHeapTest (machineBytecodeHeapGroup)
-import MachineHeadTest (machineHeadGroup)
-import MachineLifetimeTest (machineLifetimeGroup)
-import MachineCompiledControlTest (machineCompiledControlGroup)
-import MachineCacheTest (machineCacheGroup)
-import MachineOperandTest (machineOperandGroup)
 import CoreTest (coreGroup)
 import CoreConstraintTest (coreConstraintGroup)
 import MutableCLPTest (mutableCLPGroup)
@@ -49,9 +22,16 @@ import CoreDecisionTest (coreDecisionGroup)
 import CoreDeltaTest (coreDeltaGroup)
 import CoreLivenessTest (coreLivenessGroup)
 import CoreSlotsTest (coreSlotsGroup)
-import MachineTypedBuiltinTest (machineTypedBuiltinGroup)
-import MachineOpaqueScopeTest (machineOpaqueScopeGroup)
 import System.Environment (getArgs)
+import ParityBreadboardTest (parityBreadboardGroup)
+import ParityBuiltinTest (parityBuiltinGroup)
+import ParityAnswersTest (parityAnswersGroup)
+import ParityCLPTest (parityCLPGroup)
+import ParityControlTest (parityControlGroup)
+import ParityGraphReuseTest (parityGraphReuseGroup)
+import ParitySubsearchTest (paritySubsearchGroup)
+import ParityTableTest (parityTableGroup)
+import TraceTest (traceGroup)
 import Data.List (isPrefixOf)
 import System.Exit (exitFailure)
 
@@ -59,28 +39,10 @@ groups :: [(String, Group)]
 groups =
   [ ("core", inferaGroup), ("models", correctnessGroup), ("mines", minesweeperGroup),
     ("inference", inferenceGroup), ("clp", clpPerformanceGroup), ("breadboard", breadboardGroup),
-    ("tabling", tablingGroup), ("termination", terminationGroup), ("well-founded", wellFoundedGroup), ("machine-heap", machineHeapGroup),
-    ("machine-control", machineControlGroup), ("machine-subsearch", machineSubsearchGroup),
-    ("machine-clp", machineCLPGroup), ("machine-breadboard", machineBreadboardGroup),
-    ("machine-tail", machineTailGroup), ("machine-reclaim", machineReclaimGroup),
-    ("diagnostics", performanceDiagnosticGroup), ("machine-structured", machineStructuredTailGroup),
-    ("machine-builtins", machineBuiltinGroup), ("machine-tables", machineTableGroup),
-    ("machine-snapshots", machineSnapshotGroup), ("machine-general-tail", machineGeneralTailGroup),
-    ("machine-tail-proof", machineTailProofGroup), ("machine-trace", machineTraceGroup),
-    ("machine-graph-reuse", machineGraphReuseGroup), ("machine-environment", machineEnvironmentGroup),
-    ("machine-general-reclaim", machineGeneralReclaimGroup),
-    ("machine-internal-tail", machineInternalTailGroup),
-    ("machine-normalize", machineNormalizeGroup),
-    ("compile", compileGroup),
+    ("tabling", tablingGroup), ("termination", terminationGroup), ("well-founded", wellFoundedGroup),
+    ("diagnostics", performanceDiagnosticGroup),
     ("jit-encoding", jitEncodingGroup),
     ("jit-native", jitNativeGroup),
-    ("machine-bytecode", machineBytecodeGroup),
-    ("machine-bytecode-heap", machineBytecodeHeapGroup),
-    ("machine-head", machineHeadGroup),
-    ("machine-lifetime", machineLifetimeGroup),
-    ("machine-compiled-control", machineCompiledControlGroup),
-    ("machine-cache", machineCacheGroup),
-    ("machine-operands", machineOperandGroup),
     ("core-engine", coreGroup),
     ("core-native-clp", coreConstraintGroup),
     ("mutable-clp", mutableCLPGroup),
@@ -88,8 +50,15 @@ groups =
     ("core-delta", coreDeltaGroup),
     ("core-liveness", coreLivenessGroup),
     ("core-slots", coreSlotsGroup),
-    ("machine-typed-builtin", machineTypedBuiltinGroup),
-    ("machine-opaque-scope", machineOpaqueScopeGroup)
+    ("trace", traceGroup),
+    ("parity-breadboard", parityBreadboardGroup),
+    ("parity-builtin", parityBuiltinGroup),
+    ("parity-answers", parityAnswersGroup),
+    ("parity-clp", parityCLPGroup),
+    ("parity-control", parityControlGroup),
+    ("parity-graphreuse", parityGraphReuseGroup),
+    ("parity-subsearch", paritySubsearchGroup),
+    ("parity-table", parityTableGroup)
   ]
 
 main :: IO ()

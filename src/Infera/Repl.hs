@@ -22,7 +22,8 @@ import Infera.Effects (effectKeys)
 import Infera.TermToolkit (toolkitSignatures)
 import Infera.Error
 import Infera.Infer (inferProgram, builtinDet)
-import qualified Infera.Machine.Trace as Trace
+import Infera.Engine.Reference (traceQuery)
+import qualified Infera.Trace as Trace
 import Infera.Purity (describeViolation, programViolations)
 import Infera.Module
 import Infera.Program
@@ -32,7 +33,7 @@ import Prettyprinter.Render.Terminal
 import System.Console.Haskeline
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hIsTerminalDevice, hPutStrLn, stderr, stdout)
+import System.IO (BufferMode (LineBuffering), hIsTerminalDevice, hPutStrLn, hSetBuffering, stderr, stdout)
 import System.IO.Unsafe (unsafePerformIO)
 
 -- | Colour output only when stdout is a terminal and NO_COLOR is unset.
@@ -201,7 +202,7 @@ runRepl = do
             Right query -> do
               prog0 <- liftIO (readIORef progRef)
               prog <- liftIO (preloadFiles prog0 (queryGoals query))
-              items <- consumeTrace (outputStrLn . renderDoc . docInfo) (Trace.traceQuery prog query)
+              items <- consumeTrace (outputStrLn . renderDoc . docInfo) (traceQuery prog query)
               renderQuerySummary (summarizeSearch query items)
           loop progRef fileRef
       | trimmed == ":trace" = do
@@ -313,7 +314,9 @@ runTraceFile file queryText = do
     die err = hPutStrLn stderr ("Error: " ++ err) >> exitFailure
     run program query = do
       loaded <- preloadFiles program (queryGoals query)
-      items <- consumeTrace (hPutStrLn stderr) (Trace.traceQuery loaded query)
+      -- Unbuffered, a long trace spends most of its time writing characters.
+      hSetBuffering stderr LineBuffering
+      items <- consumeTrace (hPutStrLn stderr) (traceQuery loaded query)
       let summary = summarizeSearch query items
       mapM_ answer (summaryAnswers summary)
       case summaryErrors summary of
@@ -328,9 +331,9 @@ runTraceFile file queryText = do
 
 -- Consume the event stream as it is generated, retaining only the ordinary
 -- result stream required by the existing query summary renderer.
-consumeTrace :: Monad m => (String -> m ()) -> [Trace.TraceItem] -> m Search
+consumeTrace :: Monad m => (String -> m ()) -> Search -> m Search
 consumeTrace display = go []
   where
     go results [] = pure (reverse results)
-    go results (Trace.TraceEventItem event : rest) = display (Trace.renderTraceEvent event) >> go results rest
-    go results (Trace.TraceSearchItem item : rest) = go (item : results) rest
+    go results (Traced event : rest) = display (Trace.renderTraceEvent event) >> go results rest
+    go results (item : rest) = go (item : results) rest

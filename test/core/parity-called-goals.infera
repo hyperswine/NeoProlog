@@ -1,0 +1,21 @@
+# What a called term means: the cuts and conditions it contains, and "!" as data.
+held X <- X = !.
+pick 1.
+pick 2.
+
+> X = !?
+> held X?
+> call true?
+> call fail?
+> G = true, call G?
+> G = !, pick X, G?
+> G = (pick X, !), G?
+> G = (pick X, !), (G ; X = 9)?
+> G = (pick X, (! ; X = 5)), call G?
+> G = (H ; X = otherwise), H = (true -> X = then), call G?
+> G = (H ; X = otherwise), H = (true -> X = then), once (G, X = otherwise)?
+> G = (true -> X = then), (G ; X = otherwise)?
+> pick X, not (pick Y, !, fail)?
+> findall Y (pick Y, !) L?
+> X = 7, X?
+> X = "text", (X ; true)?

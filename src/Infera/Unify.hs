@@ -102,20 +102,22 @@ renameTerm _ t = t
 -- | Rename a clause body goal, replacing bare cuts with a cut that refers to
 -- the barrier @off@ (the activation's base id, unique per activation).
 renameBody :: Int -> Term -> Term
-renameBody off = go
-  where
-    go (Var v) = Var (v + off)
-    go (Atom "!") = Compound "$cut" [IntLit (fromIntegral off)]
-    go (Compound f as) = Compound f (map go as)
-    go t = t
+renameBody off = replaceCuts off . renameTerm off
 
 -- | Replace bare cuts with cuts owned by the given barrier (no renaming).
+-- Only a @!@ that runs as a goal is a cut; elsewhere it is an ordinary atom.
+-- The argument of @call@ is left alone, because @call@ owns the cuts in it.
 replaceCuts :: Int -> Term -> Term
 replaceCuts b = go
   where
-    go (Atom "!") = Compound "$cut" [IntLit (fromIntegral b)]
-    go (Compound f as) = Compound f (map go as)
-    go t = t
+    go goal = case goal of
+      Atom "!" -> Compound "$cut" [IntLit (fromIntegral b)]
+      Compound f [x, y] | f `elem` [",", ";", "->", "forall"] -> Compound f [go x, go y]
+      Compound f [x] | f `elem` ["not", "once"] -> Compound f [go x]
+      Compound f [template, x, result]
+        | f `elem` ["findall", "std_native_bagof", "std_native_setof"] -> Compound f [template, go x, result]
+      Compound "minimize" [cost, x] -> Compound "minimize" [cost, go x]
+      _ -> goal
 
 -- | Fully dereference a term and renumber its free variables @0, 1, ...@ in
 -- order of first occurrence.  Returns the canonical term and the original

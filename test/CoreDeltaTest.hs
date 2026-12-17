@@ -44,13 +44,11 @@ compareTables source text = do
   query <- evalEither (parseQuery text)
   let legacy = legacyTables program
       expected = observe query (Reference.solveQuery legacy query)
-  case (Core.solveQuery program query, Core.solveQuery legacy query, Core.solveQueryWith 1 program query) of
-    (Just items, Just full, Just collected) -> do
-      observe query items === expected
-      observe query full === expected
-      observe query collected === expected
-      pure (summarizeSearch query items)
-    _ -> failure
+  let items = Core.solveQuery program query
+  observe query items === expected
+  observe query (Core.solveQuery legacy query) === expected
+  observe query (Core.solveQueryWith 1 program query) === expected
+  pure (summarizeSearch query items)
 
 node :: Int -> String
 node n = "n" ++ show n
@@ -155,7 +153,7 @@ prop_iteration_exhaustion = unit $ do
   summaryExhausted summary === False
   length (summaryAnswers summary) === 351
 
--- The facade can replay through the legacy machine when a construct is
+-- The facade can replay through the reference engine when a construct is
 -- unsupported. Check this acceptance query by draining the core directly,
 -- so passing ordered parity cannot hide such a replay.
 prop_native_path :: Property

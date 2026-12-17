@@ -1,8 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module MachineTraceTest (machineTraceGroup) where
+module TraceTest (traceGroup) where
 
-import Control.Exception (bracket, evaluate)
+import Control.Exception (bracket)
 import Control.Monad (forM_)
 import qualified Data.Map.Strict as Map
 import Hedgehog hiding (Var)
@@ -10,8 +10,8 @@ import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
 import qualified Infera.Engine.Reference as Reference
 import Infera.Error
-import qualified Infera.Machine.Control as Machine
-import qualified Infera.Machine.Trace as Trace
+import qualified Infera.Core as Core
+import qualified Infera.Trace as Trace
 import qualified Infera.Module as Module
 import Infera.Program
 import Infera.Syntax
@@ -33,9 +33,13 @@ observe query = map result
     result Reference.BranchExhausted = Exhausted
     result (Reference.CutMarker owner) = Marker owner
     result (Reference.ConsumedIncomplete key) = Incomplete key
+    result _ = error "bookkeeping item in a query stream"
 
-events :: [Trace.TraceItem] -> [Trace.TraceEvent]
-events stream = [event | Trace.TraceEventItem event <- stream]
+events :: Reference.Search -> [Trace.TraceEvent]
+events stream = [event | Reference.Traced event <- stream]
+
+withoutEvents :: Reference.Search -> Reference.Search
+withoutEvents stream = [item | item <- stream, case item of Reference.Traced _ -> False; _ -> True]
 
 load :: String -> PropertyT IO Program
 load text = annotate text >> evalEither (Reference.loadProgramText text)
@@ -86,9 +90,9 @@ prop_generated_trace_preserves_stream = withTests 200 . property $ do
     (["<- notable.", "bad <- X is 1 / 0.", "outer X <- pick X."]
       ++ ["pick " ++ show index ++ "." | index <- [0 .. count]]))
   query <- queryText context
-  let traced = Trace.traceQuery program query
-  observe query (Trace.traceSearch traced) === observe query (Reference.solveQuery program query)
-  observe query (Trace.traceSearch traced) === observe query (Machine.solveQuery program query)
+  let traced = Reference.traceQuery program query
+  observe query (withoutEvents traced) === observe query (Reference.solveQuery program query)
+  observe query (withoutEvents traced) === observe query (Core.solveQuery program query)
 
 prop_ports_and_frames :: Property
 prop_ports_and_frames = unit $ do
@@ -97,16 +101,16 @@ prop_ports_and_frames = unit $ do
       "committed : unsafe.", "committed X <- choice X, !."
     ])
   query <- queryText "parent X?"
-  let emitted = events (Trace.traceQuery program query)
+  let emitted = events (Reference.traceQuery program query)
       ports = map Trace.tracePort emitted
       nested = [event | event <- emitted, functorOf (Trace.traceGoal event) == Just ("choice", 1)]
   forM_ [Trace.Call, Trace.Exit, Trace.Redo] $ \port -> assert (port `elem` ports)
   assert (any (elem ("parent", 1) . map Trace.traceFramePredicate . Trace.traceFrames) nested)
   assert (all (not . null . Trace.renderTraceEvent) emitted)
   cutQuery <- queryText "committed X?"
-  assert (Trace.Cut `elem` map Trace.tracePort (events (Trace.traceQuery program cutQuery)))
+  assert (Trace.Cut `elem` map Trace.tracePort (events (Reference.traceQuery program cutQuery)))
   falseQuery <- queryText "false?"
-  assert (Trace.Fail `elem` map Trace.tracePort (events (Trace.traceQuery program falseQuery)))
+  assert (Trace.Fail `elem` map Trace.tracePort (events (Reference.traceQuery program falseQuery)))
   forM_
     [ "((choose X, !) -> choose Y ; X = otherwise)?",
       "(call (choose X, !, fail) ; X = fallback)?",
@@ -114,7 +118,7 @@ prop_ports_and_frames = unit $ do
       "findall X (choose X, !) L, choose Y?"
     ] $ \text -> do
       nestedQuery <- queryText text
-      observe nestedQuery (Trace.traceSearch (Trace.traceQuery program nestedQuery))
+      observe nestedQuery (withoutEvents (Reference.traceQuery program nestedQuery))
         === observe nestedQuery (Reference.solveQuery program nestedQuery)
   -- A caller-owned marker travels through an unsafe variable invocation. A
   -- later local cut suppresses it before fresh condition/call choices appear.
@@ -128,14 +132,14 @@ prop_ports_and_frames = unit $ do
   let callerQuery = Query
         [Compound ";" [Compound "run" [Atom "!", Var 0], Compound "unify" [Var 0, Atom "otherwise"]]]
         [("X", 0)] 1
-  observe callerQuery (Trace.traceSearch (Trace.traceQuery foreignProgram callerQuery))
+  observe callerQuery (withoutEvents (Reference.traceQuery foreignProgram callerQuery))
     === observe callerQuery (Reference.solveQuery foreignProgram callerQuery)
 
 prop_located_runtime_error :: Property
 prop_located_runtime_error = unit $ do
   program <- load (unlines ["<- notable.", "outer <- inner.", "inner <-", "  X is 1 / 0."])
   query <- queryText "outer?"
-  let traced = Trace.traceQuery program query
+  let traced = Reference.traceQuery program query
       errors = [event | event <- events traced, Trace.traceError event == Just DivisionByZero]
   event <- evalMaybe (case errors of value : _ -> Just value; [] -> Nothing)
   site <- evalMaybe (Trace.traceSpan event)
@@ -143,10 +147,10 @@ prop_located_runtime_error = unit $ do
   spanLine site === 4
   assert (("inner", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames event))
   assert (("outer", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames event))
-  observe query (Trace.traceSearch traced) === [Error DivisionByZero]
+  observe query (withoutEvents traced) === [Error DivisionByZero]
   declared <- load (unlines ["p : semidet (int: =>).", "p X <- true."])
   declaredQuery <- queryText "p X?"
-  let contractErrors = [event' | event' <- events (Trace.traceQuery declared declaredQuery),
+  let contractErrors = [event' | event' <- events (Reference.traceQuery declared declaredQuery),
         case Trace.traceError event' of Just (OutputModeError _ _ _) -> True; _ -> False]
   contract <- evalMaybe (case contractErrors of value : _ -> Just value; [] -> Nothing)
   functorOf (Trace.traceGoal contract) === Just ("p", 1)
@@ -156,7 +160,7 @@ prop_located_runtime_error = unit $ do
   tabled <- load (unlines
     ["<- notable.", "p : table.", "p <- helper.", "helper <-", "  X is 1 / 0."])
   tabledQuery <- queryText "p?"
-  let tabledTrace = Trace.traceQuery tabled tabledQuery
+  let tabledTrace = Reference.traceQuery tabled tabledQuery
       tabledErrors = [event' | event' <- events tabledTrace,
         Trace.traceError event' == Just DivisionByZero,
         any ((== ("helper", 0)) . Trace.traceFramePredicate) (Trace.traceFrames event')]
@@ -165,18 +169,18 @@ prop_located_runtime_error = unit $ do
   spanFile tabledSite === "<program>"
   spanLine tabledSite === 5
   assert (("p", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames tabledError))
-  observe tabledQuery (Trace.traceSearch tabledTrace) === observe tabledQuery (Reference.solveQuery tabled tabledQuery)
+  observe tabledQuery (withoutEvents tabledTrace) === observe tabledQuery (Reference.solveQuery tabled tabledQuery)
   constrained <- load (unlines
     ["p : table.", "p bad.", "outer X <- X in 1..3, p X."])
   constrainedQuery <- queryText "outer X?"
-  let constrainedTrace = Trace.traceQuery constrained constrainedQuery
+  let constrainedTrace = Reference.traceQuery constrained constrainedQuery
       headErrors = [event' | event' <- events constrainedTrace,
         case Trace.traceError event' of Just (CLPTypeError _) -> True; _ -> False]
   headError <- evalMaybe (case headErrors of value : _ -> Just value; [] -> Nothing)
   headSite <- evalMaybe (Trace.traceSpan headError)
   spanLine headSite === 2
   map Trace.traceFramePredicate (Trace.traceFrames headError) === [("p", 1), ("outer", 1)]
-  observe constrainedQuery (Trace.traceSearch constrainedTrace)
+  observe constrainedQuery (withoutEvents constrainedTrace)
     === observe constrainedQuery (Reference.solveQuery constrained constrainedQuery)
 
 prop_expanded_dcg_and_source_loader :: Property
@@ -184,7 +188,7 @@ prop_expanded_dcg_and_source_loader = unit $ do
   loaded <- evalIO (Module.loadSource Map.empty (unlines ["<- notable.", "bad -> { X is 1 / 0 }."]))
   (program, _) <- evalEither loaded
   query <- queryText "phrase bad nil?"
-  let emitted = events (Trace.traceQuery program query)
+  let emitted = events (Reference.traceQuery program query)
       errors = [event | event <- emitted, Trace.traceError event == Just DivisionByZero]
   event <- evalMaybe (case errors of value : _ -> Just value; [] -> Nothing)
   site <- evalMaybe (Trace.traceSpan event)
@@ -205,7 +209,7 @@ prop_imported_runtime_origin = unit $ do
   (program, inline) <- evalEither loaded
   length inline === 0
   query <- queryText "outer?"
-  let errors = [event | event <- events (Trace.traceQuery program query),
+  let errors = [event | event <- events (Reference.traceQuery program query),
         Trace.traceError event == Just DivisionByZero]
   event <- evalMaybe (case errors of value : _ -> Just value; [] -> Nothing)
   site <- evalMaybe (Trace.traceSpan event)
@@ -213,32 +217,27 @@ prop_imported_runtime_origin = unit $ do
   spanLine site === 2
   assert (("dep:inner", 0) `elem` map Trace.traceFramePredicate (Trace.traceFrames event))
 
-prop_trace_checkpoint_independence :: Property
-prop_trace_checkpoint_independence = unit $ do
+prop_trace_order_and_mutual_tables :: Property
+prop_trace_order_and_mutual_tables = unit $ do
   program <- load (unlines ["<- notable.", "p a.", "p b."])
   query <- queryText "p X?"
-  initial <- evalEither (Machine.startTraced program query)
-  (firstEvents, firstStep) <- evalEither (Machine.resumeTraced initial)
-  next <- case firstStep of
-    Machine.Yield (Reference.Found _) checkpoint -> pure checkpoint
-    _ -> failure
-  (secondEvents, _) <- evalEither (Machine.resumeTraced next)
-  _ <- evalIO (evaluate (length (show secondEvents)))
-  (repeatedEvents, repeatedStep) <- evalEither (Machine.resumeTraced initial)
-  repeatedEvents === firstEvents
-  case (firstStep, repeatedStep) of
-    (Machine.Yield item _, Machine.Yield repeated _) -> observe query [repeated] === observe query [item]
-    _ -> failure
+  -- The whole stream, so that a change of order or a lost event shows.
+  let outline item = case item of
+        Reference.Traced event -> show (Trace.tracePort event) ++ " " ++ show (Trace.traceGoal event)
+        Reference.Found state -> Reference.showAnswer (Reference.projectAnswer query state)
+        _ -> "other"
+  map outline (Reference.traceQuery program query)
+    === ["Call p _G0", "Exit p a", "X = a", "Redo p _G0", "Exit p b", "X = b"]
   mutual <- load (unlines
     ["<- notable.", "left : table.", "right : table.",
       "left a.", "left X <- right X.", "right X <- left X."])
   mutualQuery <- queryText "left X?"
-  let mutualTrace = Trace.traceQuery mutual mutualQuery
-  observe mutualQuery (Trace.traceSearch mutualTrace) === observe mutualQuery (Reference.solveQuery mutual mutualQuery)
+  let mutualTrace = Reference.traceQuery mutual mutualQuery
+  observe mutualQuery (withoutEvents mutualTrace) === observe mutualQuery (Reference.solveQuery mutual mutualQuery)
   assert (any ((== Just ("right", 1)) . functorOf . Trace.traceGoal) (events mutualTrace))
 
-machineTraceGroup :: Group
-machineTraceGroup = Group "machine tracing and runtime source locations"
+traceGroup :: Group
+traceGroup = Group "tracing and runtime source locations"
   [ ("stable clause ordinals and UTF-16 operator sites", prop_source_ordinals_and_utf16),
     ("interactive metadata and ambiguous source sites", prop_append_and_ambiguous_sites),
     ("generated traced and ordinary ordered streams", prop_generated_trace_preserves_stream),
@@ -246,5 +245,5 @@ machineTraceGroup = Group "machine tracing and runtime source locations"
     ("located runtime errors preserve public error kinds", prop_located_runtime_error),
     ("expanded DCG and source loader retain origins", prop_expanded_dcg_and_source_loader),
     ("qualified imports retain runtime source identities", prop_imported_runtime_origin),
-    ("traced checkpoints remain immutable and repeatable", prop_trace_checkpoint_independence)
+    ("event order and mutually tabled calls", prop_trace_order_and_mutual_tables)
   ]

@@ -1,6 +1,6 @@
 -- | Immutable source identities and execution events. These values contain no
 -- heap handles and may be retained independently of a suspended query.
-module Infera.Machine.Trace.Types
+module Infera.Trace
   ( SourceMap,
     ClauseSource (..),
     emptySourceMap,

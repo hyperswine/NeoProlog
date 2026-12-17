@@ -2,7 +2,7 @@
 
 -- Acceptance for the experimental heap/control/CLP path. The small grid
 -- enumerator below has no dependency on Infera's constraints or score code.
-module MachineBreadboardTest (machineBreadboardGroup) where
+module ParityBreadboardTest (parityBreadboardGroup) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
@@ -12,7 +12,7 @@ import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
 import Infera
 import qualified Infera.Engine.Reference as Reference
-import qualified Infera.Machine.Control as Machine
+import qualified Infera.Core as Core
 import System.Timeout (timeout)
 
 loadBreadboard :: PropertyT IO Program
@@ -33,9 +33,7 @@ solveWith resolver program text = do
   summaryErrors result === []
   summaryExhausted result === False
   pure result
-
-native, reference :: Program -> String -> PropertyT IO QuerySummary
-native = solveWith Machine.solveQuery
+native = solveWith Core.solveQuery
 reference = solveWith Reference.solveQuery
 
 binding :: String -> Answer -> PropertyT IO Term
@@ -217,9 +215,10 @@ prop_wide_disconnected = withTests 1 . property $ do
   ps <- binding "P" answer >>= placed
   assert (validGrid [] 1 16 ps)
 
-machineBreadboardGroup :: Group
-machineBreadboardGroup = Group "Machine CLP breadboard acceptance"
-  [("shipped circuits match the reference optimum and physical grid", prop_shipped_circuits),
-   ("native tri report is byte-identical and optimum is ground", prop_native_report),
-   ("generated grids match exhaustive labeling and independent enumeration", prop_generated_small_grids),
-   ("wide disconnected components match independent optimum", prop_wide_disconnected)]
+parityBreadboardGroup :: Group
+parityBreadboardGroup = Group "engine parity: breadboard"
+  [ ("shipped circuits match the reference optimum and physical grid", prop_shipped_circuits)
+  , ("native tri report is byte-identical and optimum is ground", prop_native_report)
+  , ("generated grids match exhaustive labeling and independent enumeration", prop_generated_small_grids)
+  , ("wide disconnected components match independent optimum", prop_wide_disconnected)
+  ]

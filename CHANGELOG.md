@@ -20,7 +20,19 @@ Releases before 3.0 are described on
 - **Source files end in `.infera`.** `infera check` reports `old-extension` once
   for each `.nprolog` file, and commands that run a file warn on stderr.
 
+### Fixed
+
+- With attributed variables in the program, which importing `std/coroutine` is
+  enough for:
+  - `call true` and `call fail` work; they reported an unknown predicate.
+  - `!` as data stays `!`; it became an internal term such as `$cut -1`.
+  - A goal held in a variable keeps its own cuts and conditions, as it already
+    did in other programs.
+
 ### Removed
+
+- The older of the two fast engines, which only tracing still used. Traces now
+  come from the reference engine. No program changes meaning.
 
 - The Homebrew formula in this repository. The maintained one is in
   [hyperswine/homebrew-tap](https://github.com/hyperswine/homebrew-tap).

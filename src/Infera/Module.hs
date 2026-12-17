@@ -32,7 +32,7 @@ import qualified Data.Map.Strict as Map
 import Infera.Effects (effectViolations)
 import Infera.Standard (expandStandard, standardModule, standardItems)
 import Infera.Infer (inferProgram)
-import Infera.Machine.Trace.Types (sourceMap)
+import Infera.Trace (sourceMap)
 import Infera.Purity (describeViolation, programViolations)
 import Infera.Program
 import Infera.Syntax

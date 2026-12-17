@@ -42,7 +42,7 @@ import Infera.Stratification (needsReference)
 import Infera.CLP
 import Infera.Unify
 import Infera.Effects
-import Infera.Machine.Trace.Types
+import Infera.Trace
 
 -- Safe: it blocks for the caller's timeout.
 foreign import ccall safe "infera_poll_many" pollMany :: Ptr CInt -> CInt -> CLLong -> Ptr CInt -> IO CInt
@@ -150,7 +150,7 @@ newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) F
 pureSearch :: Runner -> State -> [Term] -> R.Search
 pureSearch r s goals
   | not (coreEligible r) || carriesStore s = reference
-  | otherwise = answers (0 :: Int) (Core.solveQueryOrFallback (program r) query)
+  | otherwise = answers (0 :: Int) (Core.solveQuery (program r) query)
   where
     reference = R.solveGoals (R.mkEnv (program r)) R.maxResolutionDepth s goals
     walked = map (walkS s) goals

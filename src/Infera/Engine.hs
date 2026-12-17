@@ -30,27 +30,16 @@ module Infera.Engine
   )
 where
 
-import Infera.Stratification (needsReference)
-import qualified Infera.Engine.Reference as Reference
-import Infera.Engine.Reference hiding (solveGoal, solveGoals, solveQuery, solveAll, runInfera)
+import Infera.Engine.Reference hiding (solveQuery, solveAll, runInfera)
 import qualified Infera.Core as Core
-import qualified Infera.Machine.Control as Machine
 import Infera.Program (Program)
-import Infera.Syntax (Query, Term, parseQuery)
+import Infera.Syntax (Query, parseQuery)
 import Infera.Error (showSolveError)
 
-solveGoal :: Env -> Int -> SolverState -> Term -> Search
-solveGoal environment fuel state goal = solveGoals environment fuel state [goal]
-
-solveGoals :: Env -> Int -> SolverState -> [Term] -> Search
-solveGoals env fuel st goals
-  | needsReference (envProg env) goals = Reference.solveGoals env fuel st goals
-  | otherwise = Machine.solveGoals env fuel st goals
-
--- | Queries run on the core; a construct the core cannot execute continues
--- on the machine from the same point in the stream.
+-- | Queries run on the core, and on the reference engine when they need
+-- attributed variables or the well-founded semantics.
 solveQuery :: Program -> Query -> Search
-solveQuery = Core.solveQueryOrFallback
+solveQuery = Core.solveQuery
 
 solveAll :: Program -> Query -> QuerySummary
 solveAll program query = summarizeSearch query (solveQuery program query)

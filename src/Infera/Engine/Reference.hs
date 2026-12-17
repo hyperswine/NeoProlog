@@ -1,7 +1,9 @@
 {-# OPTIONS_GHC -Wno-name-shadowing #-}
 
--- | Retained lazy-list resolver for independent parity tests during both
--- engine roadmap steps. Public resolution uses Infera.Machine.Control.
+-- | The lazy-list resolver: the plain statement of what a program means.
+-- Ordinary queries run on "Infera.Core", which is tested against this one.
+-- This engine itself runs programs with attributed variables or negation
+-- through tabled recursion, and every traced query.
 --
 -- The search is a lazy list of 'SearchItem's.  Predicate calls are solved in
 -- isolation and their solutions are bound to the continuation with
@@ -27,6 +29,7 @@ module Infera.Engine.Reference
     solveGoal,
     renameApart,
     solveQuery,
+    traceQuery,
 
     -- * Answers
     Answer (..),
@@ -57,7 +60,7 @@ import Infera.CLP
 import Infera.Error
 import qualified Infera.Engine.Contracts as Contracts
 import Infera.Infer (builtinDet, inferProgram)
-import Infera.Machine.Trace.Types (sourceMap)
+import Infera.Trace
 import Infera.Program
 import Infera.Purity (describeViolation, programViolations)
 import Infera.Syntax
@@ -120,6 +123,9 @@ data SearchItem
     NewSubgoal Term
   | -- | A subgoal was read from the estimates of earlier rounds.
     EstimateRead Term
+  | -- | Something a traced query did. Only 'traceQuery' produces these, and
+    -- removing them leaves the ordinary stream.
+    Traced TraceEvent
 
 type Search = [SearchItem]
 
@@ -165,11 +171,17 @@ data Env = Env
     -- | The program negates through tabled recursion: every tabled call
     -- is evaluated by the subgoal table ('subgoalModel').
     envUnstratified :: Bool,
-    envWfs :: Wfs
+    envWfs :: Wfs,
+    envTrace :: Maybe TraceContext
   }
 
+-- | Where a traced goal runs: the enclosing calls, nearest first, and the
+-- clause whose body it is in, with that clause's goals renamed as its body
+-- was, so a running goal can be found among them.
+data TraceContext = TraceContext [TraceFrame] (Maybe ClauseSource)
+
 mkEnv :: Program -> Env
-mkEnv prog = Env prog (progFiles prog) (needsWellFounded prog) (Wfs Top 0 Map.empty Map.empty Map.empty Nothing)
+mkEnv prog = Env prog (progFiles prog) (needsWellFounded prog) (Wfs Top 0 Map.empty Map.empty Map.empty Nothing) Nothing
 
 -- | The key under which the undefined answers of a finished table are
 -- stored, beside the entry holding its true answers.
@@ -254,7 +266,12 @@ passThrough items = [i | i <- items, keep i]
     keep MaybeTrue = True
     keep (NewSubgoal _) = True
     keep (EstimateRead _) = True
+    keep (Traced _) = True
     keep _ = False
+
+isTraced :: SearchItem -> Bool
+isTraced (Traced _) = True
+isTraced _ = False
 
 -- | Split a sub-search at its first solution: the items before it and the
 -- solution (if any).  Markers are dropped.
@@ -286,8 +303,76 @@ solveGoals env fuel st goals = bindSearch (wakeAttributes env fuel st) (\ready -
     go s (g:gs) = bindSearch (solveGoal env fuel s g) (\next -> solveGoals env fuel next gs)
 
 solveGoal :: Env -> Int -> SolverState -> Term -> Search
-solveGoal env fuel st goal = bindSearch (wakeAttributes env fuel st) (\ready ->
-  bindSearch (solveGoalRaw env fuel ready goal) (wakeAttributes env fuel))
+solveGoal env fuel st goal = maybe id (traceGoalPorts env st goal) (envTrace env) $
+  bindSearch (wakeAttributes env fuel st) (\ready ->
+    bindSearch (solveGoalRaw env fuel ready goal) (wakeAttributes env fuel))
+
+-- ─── TRACING ─────────────────────────────────────────────────────────────────
+
+-- | Put a goal's ports around its results. Conjunction, disjunction and
+-- if-then-else only arrange other goals, so they have no ports of their own.
+--
+-- Redo appears when asking for another result made something happen: an empty
+-- rest means that the goal had no alternative left.
+traceGoalPorts :: Env -> SolverState -> Term -> TraceContext -> Search -> Search
+traceGoalPorts env st goal (TraceContext frames source) items = case goal of
+  Compound name [_, _] | name `elem` [",", ";", "->"] -> items
+  Atom "!" -> port Cut st Nothing : items
+  Compound "$cut" [_] -> port Cut st Nothing : items
+  _ -> port Call st Nothing : results [] items
+  where
+    port kind state problem =
+      Traced (TraceEvent kind (deepWalk (subst state) goal) (flip goalSourceSpan goal <$> source) frames problem)
+    results reported stream = case stream of
+      [] -> [port Fail st Nothing]
+      CutMarker _ : _ -> stream
+      Found state : rest -> [port Exit state Nothing | not clauseReportsExit] ++ Found state : case rest of
+        [] -> []
+        CutMarker _ : _ -> rest
+        _ -> port Redo st Nothing : results reported rest
+      -- An error is reported once, by the innermost goal that met it.
+      BranchError err : rest ->
+        [port Exception st (Just err) | err `notElem` reported] ++ BranchError err : case rest of
+          [] -> []
+          _ -> results (err : reported) rest
+      Traced event : rest -> Traced event : results (maybe reported (: reported) (traceError event)) rest
+      item : rest -> item : results reported rest
+    -- 'traceClause' does it instead, because it knows the clause.
+    clauseReportsExit = case functorOf (walk (subst st) goal) of
+      Just key@(name, arity) | builtinDet name arity == Nothing, Just p <- lookupPredOrDefault key (envProg env) ->
+        not (predIsTabled (envProg env) p)
+      _ -> False
+
+-- | The environment of a clause's body.
+enterClause :: Env -> Pred -> Int -> Int -> Env
+enterClause env p ordinal base = case envTrace env of
+  Nothing -> env
+  Just (TraceContext frames _) ->
+    let source = lookupClauseSource (progSources (envProg env)) (predKey p) ordinal
+        renamed site = site {sourceGoalSpans = [(renameBody base goal, place) | (goal, place) <- sourceGoalSpans site]}
+     in env {envTrace = Just (TraceContext (TraceFrame (predKey p) (Just ordinal) (sourceClauseSpan <$> source) : frames) (renamed <$> source))}
+
+-- | Report how one clause ended: an exit, an answer that breaks the
+-- predicate's declaration, or an error met while unifying the head.
+traceClause :: Env -> Pred -> [Term] -> Term -> Search -> Search
+traceClause env p argsW goal items = case envTrace env of
+  Nothing -> items
+  Just (TraceContext frames source) -> go [] items
+    where
+      signature = either (const Nothing) id (Contracts.selectSignature (predKey p) p argsW)
+      event kind place state problem = Traced (TraceEvent kind (deepWalk (subst state) goal) (place <$> source) frames problem)
+      start = initialState 0
+      go reported stream = case stream of
+        [] -> []
+        Found state : rest ->
+          let outputs = case goal of Compound _ as -> map (deepWalk (subst state)) as; _ -> []
+           in case signature >>= \sig -> Contracts.checkOutputs (predKey p) sig outputs of
+                Just err -> event Exception sourceClauseSpan state (Just err) : Found state : go reported rest
+                Nothing -> event Exit sourceClauseSpan state Nothing : Found state : go reported rest
+        BranchError err : rest ->
+          [event Exception sourceHeadSpan start (Just err) | err `notElem` reported] ++ BranchError err : go (err : reported) rest
+        Traced inner : rest -> Traced inner : go (maybe reported (: reported) (traceError inner)) rest
+        item : rest -> item : go reported rest
 
 -- Hooks run at goal boundaries, so all of a head has unified before a hook
 -- observes it. The persistent map is removed before invoking queued hooks.
@@ -299,11 +384,26 @@ wakeAttributes env fuel st =
            hooks=[Compound (m++":attr_unify_hook") [value,other] | ((_,m),value,other)<-pending]
        in solveGoals env fuel ready hooks
 
+-- | The body that @call@ runs. What its variables stand for now is part of
+-- it, so a condition or a cut held in a variable keeps its meaning. A bare
+-- cut belongs to the given barrier.
+calledBody :: Subst -> Int -> Term -> Term
+calledBody s barrier = go
+  where
+    go goal = case walk s goal of
+      Compound name [a, b] | name `elem` [",", ";", "->"] -> Compound name [go a, go b]
+      other -> replaceCuts barrier other
+
 solveGoalRaw :: Env -> Int -> SolverState -> Term -> Search
 solveGoalRaw env fuel st g0 =
   let store = ssStore st
       s = stSubst store
    in case walk s g0 of
+        -- A goal written as a variable is a call of what the variable holds.
+        goal | Var _ <- g0, not (isVar goal) ->
+          if isCallable goal
+            then opaque (solveGoal env fuel st (calledBody s (negate (ssFresh st) - 1) goal))
+            else [BranchError (TypeError "callable" goal)]
         Compound "put_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
           (Var v,Atom m) -> [Found st{ssAttributes=Map.insert (v,m) value (ssAttributes st)}]
           (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" other)]
@@ -323,7 +423,7 @@ solveGoalRaw env fuel st g0 =
           map (\item -> case item of
             Left err -> BranchError err
             Right (store',next) -> Found st {ssStore = store', ssFresh = next}) result
-        Var _ -> [BranchError (InstantiationError g0)]
+        unbound@(Var _) -> [BranchError (InstantiationError unbound)]
         Atom "true" -> [Found st]
         Atom "fail" -> []
         Atom "false" -> []
@@ -367,11 +467,11 @@ solveGoalRaw env fuel st g0 =
         -- control
         Compound "call" (p : args) ->
           let goal = case walk s p of
-                Atom f -> Compound f args
+                Atom f | not (null args) -> Compound f args
                 Compound f as -> Compound f (as ++ args)
                 other -> other
            in if isCallable goal
-                then opaque (solveGoal env fuel st (replaceCuts (negate (ssFresh st) - 1) goal))
+                then opaque (solveGoal env fuel st (calledBody s (negate (ssFresh st) - 1) goal))
                 else [BranchError (TypeError "callable" (deepWalk s goal))]
         Compound "phrase" [nt, l] ->
           let input = case walk s l of
@@ -681,6 +781,7 @@ negation env fuel st g = scan [] False sub
     note ThreeValued = True
     note (NewSubgoal _) = True
     note (EstimateRead _) = True
+    note (Traced _) = True
     note _ = False
     isMaybe MaybeTrue = True
     isMaybe _ = False
@@ -716,7 +817,7 @@ findAll env fuel st tmpl g l =
       outputs = concat [reverse (take (ssOutLen st' - ssOutLen st) (ssOutput st')) | st' <- founds]
       st1 = (foldl' (flip emit) st outputs) {ssFresh = fresh', ssUndefined = ssUndefined st || any ssUndefined founds}
    in case [e | e@(BranchError _) <- pass] of
-        (e : _) -> [i | i@(ConsumedIncomplete _) <- pass] ++ [e]
+        (e : _) -> [i | i <- pass, case i of ConsumedIncomplete _ -> True; _ -> isTraced i] ++ [e]
         [] -> pass ++ checked st1 (storeUnify (ssStore st1) l (mkList results Nothing))
 
 -- Structural copies carry user attributes, preserving sharing through
@@ -818,8 +919,8 @@ betterMinimum old@(Just (value, _)) candidate@(value', _)
 
 finishMinimum :: (Maybe (Integer, SolverState), Search) -> Search
 finishMinimum (best, issues)
-  | not (null issues) = reverse issues
-  | otherwise = maybe [] (\(_, winner) -> [Found winner]) best
+  | not (all isTraced issues) = reverse issues
+  | otherwise = reverse issues ++ maybe [] (\(_, winner) -> [Found winner]) best
 
 -- ─── CLP(Z) GOALS ────────────────────────────────────────────────────────────
 
@@ -1021,7 +1122,10 @@ evalClauses env fuel st p goalN argsW
       let keys = if predIsIndexed (envProg env) p then map indexKey argsW else []
           cands = candidateClauses p keys
           base = ssFresh st
-       in consumeMarkers base (alts [tryClause env fuel st base goalN (predClauses p IM.! ci) | ci <- cands])
+          attempt ci =
+            let inside = enterClause env p ci base
+             in traceClause inside p argsW goalN (tryClause inside fuel st base goalN (predClauses p IM.! ci))
+       in consumeMarkers base (alts (map attempt cands))
 
 consumeMarkers :: Int -> Search -> Search
 consumeMarkers base = filter keep
@@ -1193,10 +1297,12 @@ subgoalModel env fuel st0 leader = attempt Set.empty
               evEstimates = Set.fromList [k | EstimateRead k <- items],
               evNew = [k | NewSubgoal k <- items],
               evThree = not (null [() | ThreeValued <- items]),
-              evOthers = [i | i@(BranchError _) <- items] ++ [BranchExhausted | any isExhausted items],
+              evOthers = [i | i <- items, isTraced i || isError i] ++ [BranchExhausted | any isExhausted items],
               evUnsafe = any snd extracted
             }
 
+    isError (BranchError _) = True
+    isError _ = False
     unionAnswers old new = let seen = answerSetOf old in old ++ [a | a@(t, _, _) <- new, not (Set.member t seen)]
     commonAnswers old new = let keep = answerSetOf new in [a | a@(t, _, _) <- old, Set.member t keep]
     same a b = fmap answerSetOf a == fmap answerSetOf b
@@ -1231,10 +1337,13 @@ evalTabled env fuel st0 p goal
     -- by acyclic positive goals with no declared contracts, effects or CLP.
     -- In particular this excludes mutual/nonlinear recursion and all control
     -- constructs; their ordering, errors and cuts still use the old evaluator.
+    -- A traced call uses the general evaluator, whose last round runs every
+    -- clause again: that round is the one whose events are kept.
     deltaClauses
-      | not (safeContract p) || inferredCommit = Nothing
+      | not (safeContract p) || inferredCommit || traced = Nothing
       | otherwise = fmap (map fst . filter snd) (mapM classifyClause candidates)
       where
+        traced = maybe False (const True) (envTrace env)
         inferredCommit = Contracts.commitsAfterSuccess p Nothing argsW
         candidates = candidateClauses p
           (if predIsIndexed (envProg env) p then map indexKey argsW else [])
@@ -1355,7 +1464,7 @@ evalTabled env fuel st0 p goal
               answers' = answers ++ fresh
               answerSet' = foldl' (\acc (a, _, _) -> Set.insert a acc) answerSet fresh
               deps = nub [k | ConsumedIncomplete k <- items, k /= callKey]
-              others = [i | i@(BranchError _) <- items] ++ [BranchExhausted | any isExhausted items]
+              others = [i | i <- items, case i of BranchError _ -> True; _ -> isTraced i] ++ [BranchExhausted | any isExhausted items]
               completed = Map.unions (Map.filter teComplete tables : [Map.filter teComplete (ssTables stf) | stf <- founds])
               tables' = Map.union completed (Map.delete callKey tables)
               converged = null fresh
@@ -1407,10 +1516,18 @@ evalTabled env fuel st0 p goal
 -- ─── QUERIES AND ANSWERS ─────────────────────────────────────────────────────
 
 solveQuery :: Program -> Query -> Search
-solveQuery prog q =
+solveQuery prog = solveQueryIn (mkEnv prog) prog
+
+-- | The same stream with an event for everything that happens on the way.
+-- Events come before the result they lead to.
+traceQuery :: Program -> Query -> Search
+traceQuery prog = solveQueryIn (mkEnv prog) {envTrace = Just (TraceContext [] Nothing)} prog
+
+solveQueryIn :: Env -> Program -> Query -> Search
+solveQueryIn env prog q =
   let barrier = -1
       goals = map (replaceCuts barrier) (queryGoals q)
-   in map residual (consumeMarkers barrier (solveGoals (mkEnv prog) maxResolutionDepth (initialState (queryNVars q)) goals))
+   in map residual (consumeMarkers barrier (solveGoals env maxResolutionDepth (initialState (queryNVars q)) goals))
   where
     residual (Found st) =
       let seeds=nub(map snd(queryNames q) ++ concatMap (termVarIds . deepWalk(subst st) . Var . snd) (queryNames q))

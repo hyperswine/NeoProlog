@@ -218,8 +218,8 @@ call `mymod:greet X Y`. The key comes from the absolute path, so it changes when
 - Ambiguous left-recursive grammars are tabled; under `once` they still compute all parses.
 
 ## Performance
-Pure queries run on the Core engine with a JIT for eligible det/semidet predicates; tracing, attributed variables and
-unsupported constructs use slower machines. What helps: tail recursion with accumulators, exclusive first arguments or guards
+Pure queries run on the Core engine with a JIT for eligible det/semidet predicates; tracing, attributed variables
+and negation through tabled recursion use the slower reference engine. What helps: tail recursion with accumulators, exclusive first arguments or guards
 (so clauses infer `semidet`; check with `:sig`), `notable` for searches, `table` for overlapping subproblems. Environment
 switches read by the source: `INFERA_JIT=0`, `INFERA_JIT_DEBUG=1`, `INFERA_JIT_XCHECK=DIR`, `INFERA_CORE_STREAM=0`,
 `INFERA_MAX_DEPTH=N` (only `INFERA_JIT=0` run here). Reports: [docs/2026-10-15-PERFORMANCE.md](docs/2026-10-15-PERFORMANCE.md).
@@ -231,7 +231,7 @@ VS Code extension and language server in [lsp/](lsp): all diagnostics come from 
 
 ## Development
 GHC 9.8.2 and cabal. Layout: `src/Infera/Syntax.hs` (parser), `Infer.hs`, `Termination.hs`, `Purity.hs`, `Diagnostic.hs`,
-`Core/` (engine, `Core/Jit*`), `Machine/` (earlier engine), `CLP*.hs`, `Effects.hs`/`Runtime.hs` (IO), `std/*.infera`
+`Core/` (engine, `Core/Jit*`), `Engine/Reference.hs` (reference engine, tracing), `CLP*.hs`, `Effects.hs`/`Runtime.hs` (IO), `std/*.infera`
 (embedded at build time).
 
 ```sh
