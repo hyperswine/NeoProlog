@@ -110,3 +110,4 @@ engine design notes, before 2026-10-24.
 | 2026-12-17 | [CLPQ](2026-12-17-CLPQ.md) | proposal: `std/clpq`, exact linear equations and inequalities over the rationals with an equation prototype; why there is no CLP(R) |
 | 2026-12-17 | [CLPB](2026-12-17-CLPB.md) | proposal: `std/bdd`, decision diagrams as values, then `std/clpb` with `sat`, `taut` and counting; prototype sizes and times |
 | 2026-12-17 | [DELIMITED-CONTROL](2026-12-17-DELIMITED-CONTROL.md) | proposal: `reset` and `shift`, their rules with effects, tabling and cut; a library first, engine support only on evidence |
+| 2026-12-17 | [V3-PLAN](2026-12-17-V3-PLAN.md) | plan: Infera 3.0 as a black-box tool: what is frozen, breaking changes with replacements, the features it includes, MIT, `.infera`, the repository rename, order and release criteria |

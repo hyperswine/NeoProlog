@@ -1,6 +1,6 @@
 # Delimited continuations
 
-Status: proposal, 17 December 2026. Describes what `reset` and `shift` would
+Status: proposal, 17 December 2026, planned for [3.0](2026-12-17-V3-PLAN.md). Describes what `reset` and `shift` would
 mean in Infera. Recommends a small library now and an engine version only if a
 real program needs it.
 

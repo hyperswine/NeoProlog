@@ -1,6 +1,6 @@
 # Attributed variables on the fast engine
 
-Status: proposal, 17 December 2026. Finishes [Step 5][gp] of the
+Status: proposal, 17 December 2026, planned for [3.0](2026-12-17-V3-PLAN.md). Finishes [Step 5][gp] of the
 general-purpose design. The interface (`put_attr`, `get_attr`, `del_attr`,
 `attr_unify_hook`, `attribute_goals`) exists and does not change. This page is
 about its cost, which decides whether [CLP(Q)](2026-12-17-CLPQ.md) and
