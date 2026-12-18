@@ -1,0 +1,28 @@
+# Diet / blending linear program using std/clpq inequalities and lin_min.
+#
+# Mix two ingredients A and B (quantities in kg) to meet nutritional minimums
+# at minimum cost:
+#   - Protein: 2*A + 1*B >= 8
+#   - Fiber:   1*A + 3*B >= 9
+#   - Non-negative: A >= 0, B >= 0
+#   - Cost:    3*A + 2*B
+#
+# Vertices of the feasible region:
+#   (0, 8) -> cost 16
+#   (9, 0) -> cost 27
+#   (3, 2) -> cost 13 (optimal!)
+
+<- import "std/clpq".
+<- notable.
+
+blend A B MinCost <-
+  clpq.lin (A >= 0),
+  clpq.lin (B >= 0),
+  clpq.lin (2 * A + B >= 8),
+  clpq.lin (A + 3 * B >= 9),
+  clpq.lin_min (3 * A + 2 * B) MinCost,
+  clpq.lin (3 * A + 2 * B = MinCost).
+blend : unsafe.
+blend : partial.
+
+> blend A B Cost?

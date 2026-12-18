@@ -14,6 +14,7 @@ module Infera.CLP
     domainSize,
     domainValues,
     showDomain,
+    domainToTerm,
 
     -- * Constraints
     Rel (..),
@@ -46,6 +47,7 @@ module Infera.CLP
     watchAttrVar,
     unwatchAttrVar,
     drainPendingAttrs,
+    drainNarrowedAttrs,
     -- * Single-step reducer for the mutable scheduler's complex slow path
     ReductionOutcome (..),
     Reduced (..),
@@ -138,6 +140,22 @@ showDomain (Domain lo hi holes)
     seg a b
       | a == b = showBound a
       | otherwise = showBound a ++ ".." ++ showBound b
+
+boundToTerm :: Bound -> Term
+boundToTerm NegInf = Atom "inf"
+boundToTerm PosInf = Atom "sup"
+boundToTerm (Fin n) = IntLit n
+
+domainToTerm :: Domain -> Term
+domainToTerm (Domain lo hi holes)
+  | Set.null holes = Compound "range" [boundToTerm lo, boundToTerm hi]
+  | otherwise = go lo (Set.toAscList holes)
+  where
+    go l [] = seg l hi
+    go l (h : hs) = Compound "union" [seg l (Fin (h - 1)), go (Fin (h + 1)) hs]
+    seg a b
+      | a == b = boundToTerm a
+      | otherwise = Compound "range" [boundToTerm a, boundToTerm b]
 
 -- ─── BOUND ARITHMETIC ────────────────────────────────────────────────────────
 
@@ -284,12 +302,13 @@ data Store = Store
     stNextConstraint :: !Int,
     stConstraintCount :: !Int,
     stAttrVars :: !IntSet,
-    stPendingAttrs :: ![VarId]
+    stPendingAttrs :: ![VarId],
+    stNarrowedAttrs :: !IntSet
   }
   deriving (Eq, Show)
 
 emptyStore :: Store
-emptyStore = Store emptySubst IM.empty [] IS.empty IM.empty IM.empty IS.empty IS.empty 0 0 IS.empty []
+emptyStore = Store emptySubst IM.empty [] IS.empty IM.empty IM.empty IS.empty IS.empty 0 0 IS.empty [] IS.empty
 
 type Checked a = Either SolveError (Maybe a)
 
@@ -306,12 +325,17 @@ watchAttrVar :: VarId -> Store -> Store
 watchAttrVar v st = st {stAttrVars = IS.insert v (stAttrVars st)}
 
 unwatchAttrVar :: VarId -> Store -> Store
-unwatchAttrVar v st = st {stAttrVars = IS.delete v (stAttrVars st)}
+unwatchAttrVar v st = st {stAttrVars = IS.delete v (stAttrVars st), stNarrowedAttrs = IS.delete v (stNarrowedAttrs st)}
 
 drainPendingAttrs :: Store -> ([VarId], Store)
 drainPendingAttrs st
   | null (stPendingAttrs st) = ([], st)
   | otherwise = (stPendingAttrs st, st {stPendingAttrs = []})
+
+drainNarrowedAttrs :: Store -> (IntSet, Store)
+drainNarrowedAttrs st
+  | IS.null (stNarrowedAttrs st) = (IS.empty, st)
+  | otherwise = (stNarrowedAttrs st, st {stNarrowedAttrs = IS.empty})
 
 noteBoundAttrs :: [VarId] -> Store -> Store
 noteBoundAttrs bound st
@@ -331,7 +355,11 @@ markDirty vs st = watch vs st {stDirtyVars = foldl' (flip IS.insert) (stDirtyVar
 putDomain :: VarId -> Domain -> Store -> Store
 putDomain v d st
   | IM.lookup v (stDomains st) == Just d = st
-  | otherwise = markDirty [v] st {stDomains = IM.insert v d (stDomains st)}
+  | otherwise =
+      let st' = markDirty [v] st {stDomains = IM.insert v d (stDomains st)}
+       in if IS.member v (stAttrVars st')
+            then st' {stNarrowedAttrs = IS.insert v (stNarrowedAttrs st')}
+            else st'
 
 removeDomain :: VarId -> Store -> Store
 removeDomain v st = markDirty [v] st {stDomains = IM.delete v (stDomains st)}

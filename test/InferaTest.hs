@@ -1114,6 +1114,44 @@ prop_bdd_queens_and_probabilistic = unit $ do
   countFor 5 >>= (=== ["C = 10"])
 
 -- ---------------------------------------------------------------------------
+-- Step 7: std/clpb, std/clpq, and std/delimited
+-- ---------------------------------------------------------------------------
+
+prop_step7_clpb_clpq_delimited :: Property
+prop_step7_clpb_clpq_delimited = unit $ do
+  let answersOf prog qtext = do
+        q <- evalEither (parseQuery qtext)
+        pure (map showAnswer (summaryAnswers (solveAll prog q)))
+  -- CLP(B) circuit equivalence example
+  (circProg, _) <- evalIO (loadFile "examples/circuit_equiv.infera") >>= evalEither
+  answersOf circProg "adders_equivalent T?" >>= (=== ["T = 1"])
+  qFault <- evalEither (parseQuery "faulty_counterexample As Bs Cin ROut FOut?")
+  assert (not (null (summaryAnswers (solveAll circProg qFault))))
+  -- CLP(Q) exact rationals, simplex, optimization, and float refusal
+  let clpqSrc = unlines
+        [ "<- import \"std/clpq\".",
+          "test_lin : unsafe.",
+          "test_lin X Y <- clpq.lin (X + Y = 10), clpq.lin (X - Y = 4).",
+          "test_min : unsafe.",
+          "test_min X Y M <- clpq.lin (X >= 0), clpq.lin (Y >= 0), clpq.lin (X + Y >= 5), clpq.lin_min (2 * X + 3 * Y) M, clpq.lin (2 * X + 3 * Y = M).",
+          "test_float : unsafe.",
+          "test_float X <- clpq.lin (X = 1.5)."
+        ]
+  (clpqProg, _) <- evalIO (loadSource clpqSrc) >>= evalEither
+  answersOf clpqProg "test_lin X Y?" >>= (=== ["X = 7, Y = 3"])
+  answersOf clpqProg "test_min X Y M?" >>= (=== ["X = 5, Y = 0, M = 10"])
+  qFloat <- evalEither (parseQuery "test_float X?")
+  assert (not (null (summaryErrors (solveAll clpqProg qFloat))))
+  -- Delimited continuations (std/delimited)
+  let delimSrc = unlines
+        [ "<- import \"std/delimited\".",
+          "comp Out <- delimited.shift (choose X), Out is X * 10.",
+          "run_demo Out <- delimited.reset (comp Out) (choose X) K, (X = 1 ; X = 2), delimited.resume K."
+        ]
+  (delimProg, _) <- evalIO (loadSource delimSrc) >>= evalEither
+  answersOf delimProg "run_demo Out?" >>= (=== ["Out = 10", "Out = 20"])
+
+-- ---------------------------------------------------------------------------
 
 inferaGroup :: Group
 inferaGroup =
@@ -1143,6 +1181,7 @@ inferaGroup =
       ("attributes stage 1 and stage 2", prop_attributes_stage1_and_stage2),
       ("bdd truth table oracle", prop_bdd_truth_table_oracle),
       ("bdd queens and probabilistic", prop_bdd_queens_and_probabilistic),
+      ("step 7 clpb clpq delimited", prop_step7_clpb_clpq_delimited),
       ("engine cut", prop_engine_cut),
       ("engine control", prop_engine_control),
       ("engine disequality", prop_engine_disequality),

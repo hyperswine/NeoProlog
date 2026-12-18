@@ -35,7 +35,7 @@ import Language.Haskell.TH.Syntax (addDependentFile, lift, runIO)
 sources :: [(String, String)]
 sources =
   $( do
-       let names = ["list", "order", "aggregate", "assoc", "str", "dcg", "coroutine", "io", "net", "os", "verify", "bdd", "clpz"]
+       let names = ["list", "order", "aggregate", "assoc", "str", "dcg", "coroutine", "io", "net", "os", "verify", "bdd", "clpz", "clpb", "clpq", "delimited"]
        pairs <-
          mapM
            ( \n -> do
@@ -228,7 +228,7 @@ link units = do
       -- Qualified heads whose namespace a file does not import name
       -- themselves, such as attribute hooks (boolean.attr_unify_hook).
       literal unit = Set.fromList [n | n <- definedNames unit, Just (q, _) <- [splitQualified n], Map.notMember q (unitImports unit)]
-      literals = Set.unions (map literal units)
+      literals = Set.insert "clpz.attribute_goals" (Set.unions (map literal units))
       resolveQualified unit name = case splitQualified name of
         Just (q, f)
           | Just src <- Map.lookup q (unitImports unit) ->

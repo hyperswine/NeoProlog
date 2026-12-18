@@ -1,0 +1,991 @@
+# Exact linear constraints over the rationals (CLP(Q)).
+#
+#   clpq.lin C          post C: = != < <= > >= between linear expressions
+#   clpq.lin_entailed C succeeds when C already follows; posts nothing
+#   clpq.lin_min E V    minimum value of E under current constraints
+#   clpq.lin_max E V    maximum value of E under current constraints
+#   clpq.rat_float Q F  nearest float F to rational/integer Q
+#
+# Values are integers when whole, else rat N D in lowest terms with D > 1.
+# Floats in constraints are refused via a sort error.
+
+<- notable.
+
+# ── Exact rationals r N D (D > 0, gcd(|N|, D) = 1) ───────────────────────────
+
+require_int : det (int).
+require_int _.
+
+gcd_abs : unsafe.
+gcd_abs A 0 A <- !.
+gcd_abs A B G <- M is A % B, gcd_abs B M G.
+
+r_norm : unsafe.
+r_norm 0 D (r 0 1) <- !, D != 0.
+r_norm N D (r N1 D1) <-
+  D != 0,
+  A is abs N,
+  B is abs D,
+  gcd_abs A B G,
+  (D < 0 -> S = -1 ; S = 1),
+  N1 is S * N / G,
+  D1 is S * D / G.
+
+r_add : unsafe.
+r_add (r 0 1) B B <- !.
+r_add A (r 0 1) A <- !.
+r_add (r A B) (r C D) R <- N is A * D + C * B, E is B * D, r_norm N E R.
+
+r_sub : unsafe.
+r_sub A (r C D) R <- NC is 0 - C, r_add A (r NC D) R.
+
+r_mul : unsafe.
+r_mul (r 0 1) _ (r 0 1) <- !.
+r_mul _ (r 0 1) (r 0 1) <- !.
+r_mul (r 1 1) B B <- !.
+r_mul A (r 1 1) A <- !.
+r_mul (r A B) (r C D) R <- N is A * C, E is B * D, r_norm N E R.
+
+r_neg : unsafe.
+r_neg (r N D) (r M D) <- M is 0 - N.
+
+r_inv : unsafe.
+r_inv (r N D) R <- N != 0, r_norm D N R.
+
+r_div : unsafe.
+r_div A B R <- r_inv B I, r_mul A I R.
+
+r_cmp : unsafe.
+r_cmp (r A B) (r C D) Ord <-
+  L is A * D,
+  R is C * B,
+  (L < R -> Ord = lt ; L > R -> Ord = gt ; Ord = eq).
+
+r_pos : unsafe.
+r_pos (r N _) <- N > 0.
+
+r_neg_sign : unsafe.
+r_neg_sign (r N _) <- N < 0.
+
+r_is_zero : unsafe.
+r_is_zero (r 0 1).
+
+r_to_val : unsafe.
+r_to_val (r N 1) N <- !.
+r_to_val (r N D) (rat N D).
+
+val_to_r : unsafe.
+val_to_r X _ <- is_float X, !, require_int X.
+val_to_r X (r X 1) <- is_int X, !.
+val_to_r (rat N D) R <-
+  is_int N, is_int D, D > 0, !,
+  r_norm N D R.
+
+# Convert exact rational to nearest float without overflowing on huge bignums.
+rat_float : unsafe.
+rat_float X F <- is_int X, !, F is X * 1.0.
+rat_float (rat N D) F <- !,
+  is_int N, is_int D, D != 0,
+  scale_for_float N D N1 D1,
+  F is (N1 * 1.0) / (D1 * 1.0).
+rat_float X _ <- require_int X.
+
+scale_for_float : unsafe.
+scale_for_float N D N1 D1 <-
+  AN is abs N,
+  AD is abs D,
+  (AN > 1000000000000000000, AD > 1000000000000000000 ->
+    N2 is N / 1000000,
+    D2 is D / 1000000,
+    scale_for_float N2 D2 N1 D1
+  ;
+    N1 = N, D1 = D
+  ).
+
+# ── Infinitesimal numbers ep Main Eps (representing Main + Eps * epsilon) ────
+
+ep_zero (ep (r 0 1) (r 0 1)).
+
+ep_add : unsafe.
+ep_add (ep A1 E1) (ep A2 E2) (ep A E) <- r_add A1 A2 A, r_add E1 E2 E.
+
+ep_sub : unsafe.
+ep_sub (ep A1 E1) (ep A2 E2) (ep A E) <- r_sub A1 A2 A, r_sub E1 E2 E.
+
+ep_scale : unsafe.
+ep_scale K (ep A E) (ep A1 E1) <- r_mul K A A1, r_mul K E E1.
+
+ep_cmp : unsafe.
+ep_cmp (ep A1 E1) (ep A2 E2) Ord <-
+  r_cmp A1 A2 O1,
+  (O1 = eq -> r_cmp E1 E2 Ord ; Ord = O1).
+
+ep_lt : unsafe.
+ep_lt A B <- ep_cmp A B lt.
+
+ep_gt : unsafe.
+ep_gt A B <- ep_cmp A B gt.
+
+ep_le : unsafe.
+ep_le A B <- ep_cmp A B O, O != gt.
+
+ep_ge : unsafe.
+ep_ge A B <- ep_cmp A B O, O != lt.
+
+# ── Linear forms lf Const [t Id Rat] (sorted by ascending Id) ────────────────
+
+lf_scale : unsafe.
+lf_scale (r 0 1) _ (lf (r 0 1) []) <- !.
+lf_scale K (lf C Ts) (lf C1 Us) <- r_mul K C C1, lf_scale_ts K Ts Us.
+
+lf_scale_ts : unsafe.
+lf_scale_ts _ [] [].
+lf_scale_ts K [t I C | Ts] [t I D | Us] <- r_mul K C D, lf_scale_ts K Ts Us.
+
+lf_add : unsafe.
+lf_add (lf C1 T1) (lf C2 T2) (lf C Ts) <- r_add C1 C2 C, ts_add T1 T2 Ts.
+
+lf_sub : unsafe.
+lf_sub L1 L2 L <- lf_scale (r -1 1) L2 M, lf_add L1 M L.
+
+ts_add : unsafe.
+ts_add [] Us Us <- !.
+ts_add Ts [] Ts <- !.
+ts_add [t I C | Ts] [t J D | Us] Vs <-
+  (I < J -> Vs = [t I C | Ws], ts_add Ts [t J D | Us] Ws
+  ; I > J -> Vs = [t J D | Ws], ts_add [t I C | Ts] Us Ws
+  ; r_add C D E,
+    (r_is_zero E -> ts_add Ts Us Vs ; Vs = [t I E | Ws], ts_add Ts Us Ws)
+  ).
+
+ts_lookup : unsafe.
+ts_lookup I [t J C | Ts] R <-
+  (I = J -> R = C ; I > J -> ts_lookup I Ts R).
+
+ts_remove : unsafe.
+ts_remove _ [] [] <- !.
+ts_remove I [t J C | Ts] Us <-
+  (I = J -> Us = Ts ; I < J -> Us = [t J C | Ts] ; Us = [t J C | Vs], ts_remove I Ts Vs).
+
+# ── Association lists keyed by ascending integer Id ──────────────────────────
+
+imap_get : unsafe.
+imap_get K [kv K1 V | Rest] Val <-
+  (K = K1 -> Val = V ; K > K1 -> imap_get K Rest Val).
+
+imap_set : unsafe.
+imap_set K V [] [kv K V] <- !.
+imap_set K V [kv K1 V1 | Rest] Out <-
+  (K < K1 -> Out = [kv K V, kv K1 V1 | Rest]
+  ; K = K1 -> Out = [kv K V | Rest]
+  ; Out = [kv K1 V1 | Out1], imap_set K V Rest Out1
+  ).
+
+imap_del : unsafe.
+imap_del _ [] [] <- !.
+imap_del K [kv K1 V1 | Rest] Out <-
+  (K < K1 -> Out = [kv K1 V1 | Rest]
+  ; K = K1 -> Out = Rest
+  ; Out = [kv K1 V1 | Out1], imap_del K Rest Out1
+  ).
+
+# ── Component state ──────────────────────────────────────────────────────────
+# st(NextId, UserVars, Rows, Bounds, Vals, Diseqs)
+#   UserVars: [kv Id Var]
+#   Rows:     [kv BasicId (lf Const [t NonBasicId Rat])]
+#   Bounds:   [kv Id (b Lo Hi)]  where Lo, Hi are none | some (ep M E)
+#   Vals:     [kv Id (ep M E)]
+#   Diseqs:   [lf Const [t Id Rat]]
+
+empty_state (st 1 [] [] [] [] []).
+
+# Install updated state onto every still-unbound user variable in UserVars.
+install_state : unsafe.
+install_state St <-
+  St = st _ UVs _ _ _ _,
+  install_vars UVs St.
+
+install_vars : unsafe.
+install_vars [] _.
+install_vars [kv Id V | Rest] St <-
+  (var V -> put_attr V clpq (qvar Id St) ; true),
+  install_vars Rest St.
+
+# Collect distinct states referenced by variables in Term, merge into one state.
+gather_state : unsafe.
+gather_state Term St <-
+  term_variables Term Vs,
+  merge_var_states Vs (st 1 [] [] [] [] []) St.
+
+merge_var_states : unsafe.
+merge_var_states [] St St.
+merge_var_states [V | Vs] St0 St <-
+  (get_attr V clpq (qvar _ StV) ->
+    merge_states St0 StV St1
+  ;
+    St1 = St0
+  ),
+  merge_var_states Vs St1 St.
+
+# Merge StB into StA if not already the same component.
+merge_states : unsafe.
+merge_states StA StB StOut <-
+  StA = st N1 U1 _ _ _ _,
+  StB = st _ U2 _ _ _ _,
+  (U1 = [] -> StOut = StB
+  ; U2 = [] -> StOut = StA
+  ; same_component U1 U2 -> StOut = StA
+  ; shift_state N1 StB StBShifted NNext,
+    StBShifted = st _ U2S R2S B2S V2S D2S,
+    StA = st _ U1 R1 B1 V1 D1,
+    append U1 U2S U,
+    append R1 R2S R,
+    append B1 B2S B,
+    append V1 V2S V,
+    append D1 D2S D,
+    StOut = st NNext U R B V D
+  ).
+
+same_component : unsafe.
+same_component [kv _ V1 | _] U2 <- var_in_uvs V1 U2.
+
+var_in_uvs : unsafe.
+var_in_uvs V [kv _ W | Rest] <- (V == W -> true ; var_in_uvs V Rest).
+
+shift_state : unsafe.
+shift_state Off (st N U R B V D) (st N1 U1 R1 B1 V1 D1) N1 <-
+  Delta is Off - 1,
+  N1 is N + Delta,
+  shift_uvs Delta U U1,
+  shift_rows Delta R R1,
+  shift_bnds Delta B B1,
+  shift_vals Delta V V1,
+  shift_lfs Delta D D1.
+
+shift_uvs : unsafe.
+shift_uvs _ [] [].
+shift_uvs D [kv I V | Rest] [kv I1 V | Rest1] <- I1 is I + D, shift_uvs D Rest Rest1.
+
+shift_rows : unsafe.
+shift_rows _ [] [].
+shift_rows D [kv I L | Rest] [kv I1 L1 | Rest1] <- I1 is I + D, shift_lf D L L1, shift_rows D Rest Rest1.
+
+shift_bnds : unsafe.
+shift_bnds _ [] [].
+shift_bnds D [kv I B | Rest] [kv I1 B | Rest1] <- I1 is I + D, shift_bnds D Rest Rest1.
+
+shift_vals : unsafe.
+shift_vals _ [] [].
+shift_vals D [kv I V | Rest] [kv I1 V | Rest1] <- I1 is I + D, shift_vals D Rest Rest1.
+
+shift_lfs : unsafe.
+shift_lfs _ [] [].
+shift_lfs D [L | Rest] [L1 | Rest1] <- shift_lf D L L1, shift_lfs D Rest Rest1.
+
+shift_lf : unsafe.
+shift_lf D (lf C Ts) (lf C Ts1) <- shift_ts D Ts Ts1.
+
+shift_ts : unsafe.
+shift_ts _ [] [].
+shift_ts D [t I K | Rest] [t I1 K | Rest1] <- I1 is I + D, shift_ts D Rest Rest1.
+
+# Find or allocate a user variable ID in St.
+ensure_var : unsafe.
+ensure_var V St0 Id St <-
+  St0 = st N UVs Rows Bnds Vals Dis,
+  (find_var_id V UVs Id ->
+    St = St0
+  ;
+    Id = N,
+    N1 is N + 1,
+    imap_set Id V UVs UVs1,
+    imap_set Id (b none none) Bnds Bnds1,
+    ep_zero Z,
+    imap_set Id Z Vals Vals1,
+    St = st N1 UVs1 Rows Bnds1 Vals1 Dis
+  ).
+
+find_var_id : unsafe.
+find_var_id V [kv I W | Rest] Id <-
+  (V == W -> Id = I ; find_var_id V Rest Id).
+
+# ── Parse linear expressions into lf Const [t Id Rat] ────────────────────────
+
+parse_expr : unsafe.
+parse_expr X St0 (lf (r 0 1) [t Id (r 1 1)]) St <-
+  var X, !,
+  ensure_var X St0 Id St.
+parse_expr X _ _ _ <-
+  is_float X, !,
+  require_int X.
+parse_expr X St (lf R []) St <-
+  val_to_r X R, !.
+parse_expr (A + B) St0 L St <- !,
+  parse_expr A St0 LA St1,
+  parse_expr B St1 LB St,
+  lf_add LA LB L.
+parse_expr (A - B) St0 L St <- !,
+  parse_expr A St0 LA St1,
+  parse_expr B St1 LB St,
+  lf_sub LA LB L.
+parse_expr (A * B) St0 L St <- !,
+  parse_expr A St0 LA St1,
+  parse_expr B St1 LB St,
+  (LA = lf K [] -> lf_scale K LB L
+  ; LB = lf K [] -> lf_scale K LA L
+  ; fail
+  ).
+parse_expr (A / B) St0 L St <- !,
+  parse_expr A St0 LA St1,
+  parse_expr B St1 (lf K []) St,
+  r_inv K Inv,
+  lf_scale Inv LA L.
+parse_expr (neg A) St0 L St <- !,
+  parse_expr A St0 LA St,
+  lf_scale (r -1 1) LA L.
+parse_expr X _ _ _ <-
+  require_int X.
+
+# Substitute all basic variables in L using Rows so L is purely in non-basic vars.
+subst_basic : unsafe.
+subst_basic (lf C Ts) Rows LOut <-
+  subst_ts Ts Rows (lf C []) LOut.
+
+subst_ts : unsafe.
+subst_ts [] _ Acc Acc.
+subst_ts [t I K | Ts] Rows Acc Out <-
+  (imap_get I Rows Row ->
+    lf_scale K Row Scaled,
+    lf_add Acc Scaled Acc1
+  ;
+    lf_add Acc (lf (r 0 1) [t I K]) Acc1
+  ),
+  subst_ts Ts Rows Acc1 Out.
+
+# Evaluate a linear form L at Vals.
+eval_lf : unsafe.
+eval_lf (lf C Ts) Vals Val <-
+  eval_ts Ts Vals (ep C (r 0 1)) Val.
+
+eval_ts : unsafe.
+eval_ts [] _ Acc Acc.
+eval_ts [t I K | Ts] Vals Acc Out <-
+  imap_get I Vals VI,
+  ep_scale K VI Term,
+  ep_add Acc Term Acc1,
+  eval_ts Ts Vals Acc1 Out.
+
+# ── Pivot & Value Update (General Simplex) ───────────────────────────────────
+
+# Pivot basic variable B out and non-basic variable J in, setting val(B) := NewValB.
+pivot_and_update : unsafe.
+pivot_and_update B J NewValB (st N UVs Rows Bnds Vals Dis) (st N UVs Rows2 Bnds Vals2 Dis) <-
+  imap_get B Rows (lf C Ts),
+  ts_lookup J Ts Aij,
+  ts_remove J Ts TsNoJ,
+  # B = C + Aij*J + TsNoJ  =>  J = (-1/Aij)*C + (1/Aij)*B + (-1/Aij)*TsNoJ
+  r_inv Aij InvA,
+  r_neg InvA NegInvA,
+  lf_scale NegInvA (lf C TsNoJ) LBase,
+  lf_add LBase (lf (r 0 1) [t B InvA]) RowJ,
+  # Compute delta for J: NewValJ - OldValJ = (NewValB - OldValB) / Aij
+  imap_get B Vals OldValB,
+  ep_sub NewValB OldValB DeltaB,
+  ep_scale InvA DeltaB DeltaJ,
+  imap_get J Vals OldValJ,
+  ep_add OldValJ DeltaJ NewValJ,
+  # Update rows: remove B, substitute RowJ into all remaining rows, insert J
+  imap_del B Rows RowsNoB,
+  subst_in_rows RowsNoB J RowJ RowsSub,
+  imap_set J RowJ RowsSub Rows2,
+  # Update vals: set B := NewValB, J := NewValJ, and update every other basic row using DeltaJ
+  imap_set B NewValB Vals Vals0,
+  imap_set J NewValJ Vals0 Vals1,
+  update_basic_vals RowsNoB J DeltaJ Vals1 Vals2.
+
+subst_in_rows : unsafe.
+subst_in_rows [] _ _ [].
+subst_in_rows [kv I (lf C Ts) | Rest] J RowJ [kv I L1 | Rest1] <-
+  (ts_lookup J Ts K ->
+    ts_remove J Ts TsNoJ,
+    lf_scale K RowJ Scaled,
+    lf_add (lf C TsNoJ) Scaled L1
+  ;
+    L1 = lf C Ts
+  ),
+  subst_in_rows Rest J RowJ Rest1.
+
+update_basic_vals : unsafe.
+update_basic_vals [] _ _ Vals Vals.
+update_basic_vals [kv I (lf _ Ts) | Rest] J DeltaJ Vals0 Vals <-
+  (ts_lookup J Ts K ->
+    imap_get I Vals0 VI,
+    ep_scale K DeltaJ D,
+    ep_add VI D VI1,
+    imap_set I VI1 Vals0 Vals1
+  ;
+    Vals1 = Vals0
+  ),
+  update_basic_vals Rest J DeltaJ Vals1 Vals.
+
+# Update a non-basic variable J's value to NewValJ and adjust all basic vals.
+update_nonbasic_val : unsafe.
+update_nonbasic_val J NewValJ (st N UVs Rows Bnds Vals Dis) (st N UVs Rows Bnds Vals2 Dis) <-
+  imap_get J Vals OldValJ,
+  ep_sub NewValJ OldValJ DeltaJ,
+  imap_set J NewValJ Vals Vals1,
+  update_basic_vals Rows J DeltaJ Vals1 Vals2.
+
+# Check feasibility with Bland's rule (smallest violating basic var, smallest suitable non-basic var).
+simplex_fix : unsafe.
+simplex_fix St0 St <-
+  St0 = st _ _ Rows Bnds Vals _,
+  (find_violating_basic Rows Bnds Vals B Dir Target ->
+    imap_get B Rows (lf _ Ts),
+    find_pivot_var Ts Dir Bnds Vals J,
+    pivot_and_update B J Target St0 St1,
+    simplex_fix St1 St
+  ;
+    St = St0
+  ).
+
+find_violating_basic : unsafe.
+find_violating_basic [kv B _ | Rest] Bnds Vals BOut Dir Target <-
+  imap_get B Bnds (b Lo Hi),
+  imap_get B Vals Val,
+  (Lo = some L, ep_lt Val L -> BOut = B, Dir = inc, Target = L
+  ; Hi = some H, ep_gt Val H -> BOut = B, Dir = dec, Target = H
+  ; find_violating_basic Rest Bnds Vals BOut Dir Target
+  ).
+
+find_pivot_var : unsafe.
+find_pivot_var [t J A | Ts] Dir Bnds Vals JOut <-
+  (can_pivot J A Dir Bnds Vals ->
+    JOut = J
+  ;
+    find_pivot_var Ts Dir Bnds Vals JOut
+  ).
+
+can_pivot : unsafe.
+can_pivot J A inc Bnds Vals <-
+  imap_get J Bnds (b Lo Hi),
+  imap_get J Vals Val,
+  (r_pos A -> can_inc Val Hi ; r_neg_sign A, can_dec Val Lo).
+can_pivot J A dec Bnds Vals <-
+  imap_get J Bnds (b Lo Hi),
+  imap_get J Vals Val,
+  (r_neg_sign A -> can_inc Val Hi ; r_pos A, can_dec Val Lo).
+
+can_inc : unsafe.
+can_inc _ none <- !.
+can_inc Val (some H) <- ep_lt Val H.
+
+can_dec : unsafe.
+can_dec _ none <- !.
+can_dec Val (some L) <- ep_gt Val L.
+
+# Tighten lower/upper bound on variable I (basic or non-basic).
+tighten_lo : unsafe.
+tighten_lo I NewLo (st N UVs Rows Bnds Vals Dis) (st N UVs Rows Bnds1 Vals1 Dis) <-
+  imap_get I Bnds (b Lo Hi),
+  (Hi = some H -> ep_le NewLo H ; true),
+  (Lo = some L -> (ep_gt NewLo L -> Lo1 = some NewLo ; Lo1 = Lo) ; Lo1 = some NewLo),
+  imap_set I (b Lo1 Hi) Bnds Bnds1,
+  # If I is non-basic and val(I) < NewLo, jump val(I) to NewLo immediately.
+  (imap_get I Rows _ ->
+    Vals1 = Vals
+  ;
+    imap_get I Vals ValI,
+    (ep_lt ValI NewLo ->
+      ep_sub NewLo ValI Delta,
+      imap_set I NewValI Vals ValsA,
+      NewValI = NewLo,
+      update_basic_vals Rows I Delta ValsA Vals1
+    ;
+      Vals1 = Vals
+    )
+  ).
+
+tighten_hi : unsafe.
+tighten_hi I NewHi (st N UVs Rows Bnds Vals Dis) (st N UVs Rows Bnds1 Vals1 Dis) <-
+  imap_get I Bnds (b Lo Hi),
+  (Lo = some L -> ep_le L NewHi ; true),
+  (Hi = some H -> (ep_lt NewHi H -> Hi1 = some NewHi ; Hi1 = Hi) ; Hi1 = some NewHi),
+  imap_set I (b Lo Hi1) Bnds Bnds1,
+  (imap_get I Rows _ ->
+    Vals1 = Vals
+  ;
+    imap_get I Vals ValI,
+    (ep_gt ValI NewHi ->
+      ep_sub NewHi ValI Delta,
+      imap_set I NewHi Vals ValsA,
+      update_basic_vals Rows I Delta ValsA Vals1
+    ;
+      Vals1 = Vals
+    )
+  ).
+
+# ── Posting constraints ──────────────────────────────────────────────────────
+
+post_rel : unsafe.
+post_rel eq L St0 St <- !,
+  St0 = st _ _ Rows _ _ _,
+  subst_basic L Rows (lf C Ts),
+  (Ts = [] ->
+    r_is_zero C,
+    St = St0
+  ;
+    # Eliminate immediately if any variable in Ts is completely unbounded (fast Gaussian path).
+    (pick_free_var Ts St0 FreeId Coef ->
+      # Solve 0 = C + Coef*FreeId + Rest => FreeId = (-1/Coef)*(C + Rest)
+      ts_remove FreeId Ts TsRest,
+      r_inv Coef InvC,
+      r_neg InvC NegInvC,
+      lf_scale NegInvC (lf C TsRest) RowFree,
+      St0 = st N UVs Rows0 Bnds0 Vals0 Dis0,
+      subst_in_rows Rows0 FreeId RowFree Rows1,
+      imap_set FreeId RowFree Rows1 Rows2,
+      eval_lf RowFree Vals0 NewValFree,
+      imap_set FreeId NewValFree Vals0 Vals1,
+      recompute_basic_vals Rows2 Vals1 Vals2,
+      St = st N UVs Rows2 Bnds0 Vals2 Dis0
+    ;
+      # General case: add slack s = lf C Ts with lo(s) = hi(s) = (0, 0), run simplex.
+      add_slack_bound (lf C Ts) (some (ep (r 0 1) (r 0 1))) (some (ep (r 0 1) (r 0 1))) St0 St1,
+      simplex_fix St1 St
+    )
+  ).
+post_rel le L St0 St <- !,
+  post_ineq L none (some (ep (r 0 1) (r 0 1))) St0 St.
+post_rel lt L St0 St <- !,
+  post_ineq L none (some (ep (r 0 1) (r -1 1))) St0 St.
+post_rel ge L St0 St <- !,
+  post_ineq L (some (ep (r 0 1) (r 0 1))) none St0 St.
+post_rel gt L St0 St <- !,
+  post_ineq L (some (ep (r 0 1) (r 1 1))) none St0 St.
+post_rel neq L St0 St <- !,
+  St0 = st N UVs Rows Bnds Vals Dis,
+  St1 = st N UVs Rows Bnds Vals [L | Dis],
+  check_diseqs St1 St.
+
+pick_free_var : unsafe.
+pick_free_var [t I K | Ts] (st _ _ _ Bnds _ _) IOut KOut <-
+  (imap_get I Bnds (b none none) -> IOut = I, KOut = K ; pick_free_var Ts (st 0 [] [] Bnds [] []) IOut KOut).
+
+recompute_basic_vals : unsafe.
+recompute_basic_vals [] Vals Vals.
+recompute_basic_vals [kv B L | Rest] Vals0 Vals <-
+  eval_lf L Vals0 V,
+  imap_set B V Vals0 Vals1,
+  recompute_basic_vals Rest Vals1 Vals.
+
+post_ineq : unsafe.
+post_ineq L Lo Hi St0 St <-
+  St0 = st _ _ Rows _ _ _,
+  subst_basic L Rows (lf C Ts),
+  (Ts = [] ->
+    EC = ep C (r 0 1),
+    (Lo = some L0 -> ep_ge EC L0 ; true),
+    (Hi = some H0 -> ep_le EC H0 ; true),
+    St = St0
+  ; Ts = [t I K] ->
+    # Single variable: C + K * x_I in [Lo, Hi] => direct bound on x_I!
+    r_inv K InvK,
+    (r_pos K ->
+      scale_bound_lo C InvK Lo BLo,
+      scale_bound_hi C InvK Hi BHi
+    ;
+      scale_bound_lo C InvK Hi BLo,
+      scale_bound_hi C InvK Lo BHi
+    ),
+    apply_opt_lo I BLo St0 St1,
+    apply_opt_hi I BHi St1 St2,
+    simplex_fix St2 St
+  ;
+    add_slack_bound (lf C Ts) Lo Hi St0 St1,
+    simplex_fix St1 St
+  ).
+
+scale_bound_lo : unsafe.
+scale_bound_lo _ _ none none <- !.
+scale_bound_lo C InvK (some B) (some R) <-
+  ep_sub B (ep C (r 0 1)) D,
+  ep_scale InvK D R.
+
+scale_bound_hi : unsafe.
+scale_bound_hi _ _ none none <- !.
+scale_bound_hi C InvK (some B) (some R) <-
+  ep_sub B (ep C (r 0 1)) D,
+  ep_scale InvK D R.
+
+apply_opt_lo : unsafe.
+apply_opt_lo _ none St St <- !.
+apply_opt_lo I (some B) St0 St <- tighten_lo I B St0 St.
+
+apply_opt_hi : unsafe.
+apply_opt_hi _ none St St <- !.
+apply_opt_hi I (some B) St0 St <- tighten_hi I B St0 St.
+
+add_slack_bound : unsafe.
+add_slack_bound L Lo Hi (st N UVs Rows Bnds Vals Dis) (st N1 UVs Rows1 Bnds1 Vals1 Dis) <-
+  S = N,
+  N1 is N + 1,
+  eval_lf L Vals ValS,
+  imap_set S L Rows Rows1,
+  imap_set S (b Lo Hi) Bnds Bnds1,
+  imap_set S ValS Vals Vals1.
+
+# ── Simplex Optimization (min of linear form L under St) ─────────────────────
+
+simplex_min_lf : unsafe.
+simplex_min_lf L St0 MinVal StOut <-
+  St0 = st _ _ Rows _ _ _,
+  subst_basic L Rows L1,
+  opt_min_loop L1 St0 MinVal StOut.
+
+opt_min_loop : unsafe.
+opt_min_loop (lf C Ts) St0 MinVal StOut <-
+  St0 = st _ _ Rows Bnds Vals _,
+  (find_entering_min Ts Bnds Vals J Dir ->
+    # Move non-basic J in direction Dir (dec or inc) until blocked by J's bound or some basic row.
+    find_leaving_step J Dir Rows Bnds Vals StepKind LeaveB LeaveTarget,
+    (StepKind = unbounded ->
+      fail
+    ; StepKind = self ->
+      update_nonbasic_val J LeaveTarget St0 St1,
+      opt_min_loop (lf C Ts) St1 MinVal StOut
+    ; StepKind = basic ->
+      pivot_and_update LeaveB J LeaveTarget St0 St1,
+      St1 = st _ _ Rows1 _ _ _,
+      subst_basic (lf C Ts) Rows1 LNext,
+      opt_min_loop LNext St1 MinVal StOut
+    )
+  ;
+    eval_lf (lf C Ts) Vals MinVal,
+    StOut = St0
+  ).
+
+find_entering_min : unsafe.
+find_entering_min [t J Coef | Ts] Bnds Vals JOut DirOut <-
+  imap_get J Bnds (b Lo Hi),
+  imap_get J Vals Val,
+  (r_pos Coef, can_dec Val Lo -> JOut = J, DirOut = dec
+  ; r_neg_sign Coef, can_inc Val Hi -> JOut = J, DirOut = inc
+  ; find_entering_min Ts Bnds Vals JOut DirOut
+  ).
+
+# Compute maximum step |DeltaJ| >= 0 moving J in Dir (inc or dec).
+find_leaving_step : unsafe.
+find_leaving_step J Dir Rows Bnds Vals Kind LeaveB Target <-
+  imap_get J Bnds (b Lo Hi),
+  imap_get J Vals ValJ,
+  (Dir = inc ->
+    (Hi = some H -> ep_sub H ValJ D0, Init = limit self J H D0 ; Init = unbounded)
+  ;
+    (Lo = some L -> ep_sub ValJ L D0, Init = limit self J L D0 ; Init = unbounded)
+  ),
+  scan_rows_step Rows J Dir Bnds Vals Init Best,
+  (Best = unbounded -> Kind = unbounded, LeaveB = 0, Target = ep (r 0 1) (r 0 1)
+  ; Best = limit Kind LeaveB Target _
+  ).
+
+scan_rows_step : unsafe.
+scan_rows_step [] _ _ _ _ Best Best.
+scan_rows_step [kv B (lf _ Ts) | Rest] J Dir Bnds Vals Best0 Best <-
+  (ts_lookup J Ts A ->
+    imap_get B Bnds (b Lo Hi),
+    imap_get B Vals ValB,
+    row_step_limit B A Dir Lo Hi ValB Cand,
+    better_limit Best0 Cand Best1
+  ;
+    Best1 = Best0
+  ),
+  scan_rows_step Rest J Dir Bnds Vals Best1 Best.
+
+# Moving J by +s (Dir=inc) changes B by +A*s; moving J by -s (Dir=dec) changes B by -A*s.
+row_step_limit : unsafe.
+row_step_limit B A inc Lo Hi ValB Cand <-
+  (r_pos A ->
+    (Hi = some H -> ep_sub H ValB Diff, r_inv A Inv, ep_scale Inv Diff S, Cand = limit basic B H S ; Cand = unbounded)
+  ; r_neg_sign A ->
+    (Lo = some L -> ep_sub ValB L Diff, r_neg A NegA, r_inv NegA Inv, ep_scale Inv Diff S, Cand = limit basic B L S ; Cand = unbounded)
+  ; Cand = unbounded
+  ).
+row_step_limit B A dec Lo Hi ValB Cand <-
+  (r_pos A ->
+    (Lo = some L -> ep_sub ValB L Diff, r_inv A Inv, ep_scale Inv Diff S, Cand = limit basic B L S ; Cand = unbounded)
+  ; r_neg_sign A ->
+    (Hi = some H -> ep_sub H ValB Diff, r_neg A NegA, r_inv NegA Inv, ep_scale Inv Diff S, Cand = limit basic B H S ; Cand = unbounded)
+  ; Cand = unbounded
+  ).
+
+better_limit : unsafe.
+better_limit unbounded Cand Cand <- !.
+better_limit Best unbounded Best <- !.
+better_limit (limit K1 B1 T1 S1) (limit K2 B2 T2 S2) Best <-
+  (ep_lt S2 S1 -> Best = limit K2 B2 T2 S2 ; Best = limit K1 B1 T1 S1).
+
+# ── Disequalities & Forced Bindings (Implied Equations) ──────────────────────
+
+check_diseqs : unsafe.
+check_diseqs (st N UVs Rows Bnds Vals Dis) StOut <-
+  check_diseq_list Dis (st N UVs Rows Bnds Vals []) Keep,
+  StOut = st N UVs Rows Bnds Vals Keep.
+
+check_diseq_list : unsafe.
+check_diseq_list [] _ [].
+check_diseq_list [D | Ds] St Keep <-
+  St = st _ _ Rows _ _ _,
+  subst_basic D Rows (lf C Ts),
+  (Ts = [] ->
+    not (r_is_zero C),
+    check_diseq_list Ds St Keep
+  ;
+    # Check if D = 0 is forced (min == 0 and max == 0).
+    (is_forced_zero (lf C Ts) St ->
+      fail
+    ;
+      Keep = [D | KeepRest],
+      check_diseq_list Ds St KeepRest
+    )
+  ).
+
+is_forced_zero : unsafe.
+is_forced_zero L St <-
+  simplex_min_lf L St (ep (r 0 1) (r 0 1)) St1,
+  lf_scale (r -1 1) L NegL,
+  simplex_min_lf NegL St1 (ep (r 0 1) (r 0 1)) _.
+
+# Detect and bind any user variable forced to a single rational value.
+propagate_forced : unsafe.
+propagate_forced St0 <-
+  St0 = st _ UVs _ _ _ _,
+  find_forced_vars UVs St0 Forced,
+  (Forced = [] ->
+    install_state St0
+  ;
+    # Install first, then bind forced vars (each binding triggers attr_unify_hook cleanly or we drop attr first).
+    install_state St0,
+    bind_forced Forced
+  ).
+
+find_forced_vars : unsafe.
+find_forced_vars [] _ [].
+find_forced_vars [kv Id V | Rest] St Forced <-
+  (var V, var_forced_val Id St Val ->
+    Forced = [bind_pair V Val | ForcedRest]
+  ;
+    Forced = ForcedRest
+  ),
+  find_forced_vars Rest St ForcedRest.
+
+var_forced_val : unsafe.
+var_forced_val Id St Val <-
+  L = lf (r 0 1) [t Id (r 1 1)],
+  simplex_min_lf L St (ep MinR (r 0 1)) St1,
+  lf_scale (r -1 1) L NegL,
+  simplex_min_lf NegL St1 (ep NegMaxR (r 0 1)) _,
+  r_neg NegMaxR MaxR,
+  MinR = MaxR,
+  r_to_val MinR Val.
+
+bind_forced : unsafe.
+bind_forced [].
+bind_forced [bind_pair V Val | Rest] <-
+  V = Val,
+  bind_forced Rest.
+
+# ── Public API ───────────────────────────────────────────────────────────────
+
+lin : unsafe.
+lin (A = B) <- !, post_constraint eq A B.
+lin (A != B) <- !, post_constraint neq A B.
+lin (A <= B) <- !, post_constraint le A B.
+lin (A < B) <- !, post_constraint lt A B.
+lin (A >= B) <- !, post_constraint ge A B.
+lin (A > B) <- !, post_constraint gt A B.
+
+post_constraint : unsafe.
+post_constraint Rel A B <-
+  gather_state (A, B) St0,
+  parse_expr (A - B) St0 L St1,
+  post_rel Rel L St1 St2,
+  check_diseqs St2 St3,
+  propagate_forced St3.
+
+lin_entailed : unsafe.
+lin_entailed (A = B) <- !, not (lin (A < B)), not (lin (A > B)).
+lin_entailed (A != B) <- !, not (lin (A = B)).
+lin_entailed (A <= B) <- !, not (lin (A > B)).
+lin_entailed (A < B) <- !, not (lin (A >= B)).
+lin_entailed (A >= B) <- !, not (lin (A < B)).
+lin_entailed (A > B) <- !, not (lin (A <= B)).
+
+lin_min : unsafe.
+lin_min E V <-
+  gather_state E St0,
+  parse_expr E St0 L St1,
+  simplex_min_lf L St1 (ep MinR (r 0 1)) _,
+  r_to_val MinR V.
+
+lin_max : unsafe.
+lin_max E V <-
+  gather_state E St0,
+  parse_expr (0 - E) St0 L St1,
+  simplex_min_lf L St1 (ep NegMaxR (r 0 1)) _,
+  r_neg NegMaxR MaxR,
+  r_to_val MaxR V.
+
+# ── Attribute Hooks ──────────────────────────────────────────────────────────
+
+clpq.attr_unify_hook : unsafe.
+clpq.attr_unify_hook (qvar Id St0) X <-
+  is_float X, !,
+  require_int X.
+clpq.attr_unify_hook (qvar Id St0) X <-
+  val_to_r X R, !,
+  r_neg R NegR,
+  L = lf NegR [t Id (r 1 1)],
+  post_rel eq L St0 St1,
+  check_diseqs St1 St2,
+  propagate_forced St2.
+clpq.attr_unify_hook (qvar Id St0) X <-
+  var X, !,
+  (get_attr X clpq (qvar _ StX) ->
+    merge_states St0 StX StM,
+    ensure_var X StM IdX St1,
+    (Id = IdX ->
+      install_state St1
+    ;
+      L = lf (r 0 1) [t Id (r 1 1), t IdX (r -1 1)],
+      post_rel eq L St1 St2,
+      check_diseqs St2 St3,
+      propagate_forced St3
+    )
+  ;
+    # Transfer Id from bound variable to unbound variable X.
+    St0 = st N UVs Rows Bnds Vals Dis,
+    imap_set Id X UVs UVs1,
+    St1 = st N UVs1 Rows Bnds Vals Dis,
+    install_state St1
+  ).
+
+# ── Residual Goal Display (Stage 4: projection onto user variables) ──────────
+
+clpq.attribute_goals : unsafe.
+clpq.attribute_goals V Goals <-
+  get_attr V clpq (qvar Id St),
+  St = st _ UVs _ _ _ _,
+  (first_live_uv UVs Id ->
+    project_goals St Goals
+  ;
+    Goals = []
+  ).
+
+first_live_uv : unsafe.
+first_live_uv [kv I W | Rest] Target <-
+  (var W -> I = Target ; first_live_uv Rest Target).
+
+project_goals : unsafe.
+project_goals (st _ UVs Rows Bnds _ Dis) Goals <-
+  # Emit equations for basic user variables whose row uses only user variables,
+  # and bounds on user variables, plus disequalities.
+  row_goals Rows UVs Bnds G1,
+  bound_goals UVs Bnds G2,
+  diseq_goals Dis Rows UVs G3,
+  append G1 G2 G12,
+  append G12 G3 Goals.
+
+row_goals : unsafe.
+row_goals [] _ _ [].
+row_goals [kv B (lf C Ts) | Rest] UVs Bnds Gs <-
+  (imap_get B UVs VB, var VB, all_user_ts Ts UVs ->
+    build_expr C Ts UVs Expr,
+    Gs = [lin (VB = Expr) | GsRest]
+  ; all_user_ts Ts UVs, imap_get B Bnds (b Lo Hi) ->
+    build_expr C Ts UVs Expr,
+    emit_expr_bounds Expr Lo Hi Gs GsRest
+  ;
+    Gs = GsRest
+  ),
+  row_goals Rest UVs Bnds GsRest.
+
+bound_goals : unsafe.
+bound_goals [] _ [].
+bound_goals [kv I V | Rest] Bnds Gs <-
+  (var V, imap_get I Bnds (b Lo Hi) ->
+    emit_expr_bounds V Lo Hi Gs GsRest
+  ;
+    Gs = GsRest
+  ),
+  bound_goals Rest Bnds GsRest.
+
+emit_expr_bounds : unsafe.
+emit_expr_bounds _ none none Tail Tail <- !.
+emit_expr_bounds E (some (ep M (r 0 1))) (some (ep M (r 0 1))) [lin (E = Val) | Tail] Tail <- !,
+  r_to_val M Val.
+emit_expr_bounds E Lo Hi Gs Tail <-
+  (Lo = some (ep ML EL) ->
+    r_to_val ML VL,
+    (r_is_zero EL -> Gs = [lin (E >= VL) | G1] ; Gs = [lin (E > VL) | G1])
+  ;
+    G1 = Gs
+  ),
+  (Hi = some (ep MH EH) ->
+    r_to_val MH VH,
+    (r_is_zero EH -> G1 = [lin (E <= VH) | Tail] ; G1 = [lin (E < VH) | Tail])
+  ;
+    G1 = Tail
+  ).
+
+diseq_goals : unsafe.
+diseq_goals [] _ _ [].
+diseq_goals [D | Ds] Rows UVs Gs <-
+  subst_basic D Rows (lf C Ts),
+  (all_user_ts Ts UVs, Ts != [] ->
+    build_expr C Ts UVs Expr,
+    Gs = [lin (Expr != 0) | GsRest]
+  ;
+    Gs = GsRest
+  ),
+  diseq_goals Ds Rows UVs GsRest.
+
+all_user_ts : unsafe.
+all_user_ts [] _.
+all_user_ts [t I _ | Ts] UVs <- imap_get I UVs V, var V, all_user_ts Ts UVs.
+
+build_expr : unsafe.
+build_expr C [] _ Val <- !, r_to_val C Val.
+build_expr C [t I K | Ts] UVs Expr <-
+  imap_get I UVs V,
+  term_expr K V T1,
+  build_expr_rest Ts UVs T1 E1,
+  (r_is_zero C ->
+    Expr = E1
+  ; r_neg_sign C ->
+    r_neg C PosC,
+    r_to_val PosC VC,
+    Expr = E1 - VC
+  ;
+    r_to_val C VC,
+    Expr = E1 + VC
+  ).
+
+build_expr_rest : unsafe.
+build_expr_rest [] _ Acc Acc.
+build_expr_rest [t I K | Ts] UVs Acc Out <-
+  imap_get I UVs V,
+  (r_neg_sign K ->
+    r_neg K PosK,
+    term_expr PosK V T,
+    Acc1 = Acc - T
+  ;
+    term_expr K V T,
+    Acc1 = Acc + T
+  ),
+  build_expr_rest Ts UVs Acc1 Out.
+
+term_expr : unsafe.
+term_expr (r 1 1) V V <- !.
+term_expr (r -1 1) V (-1 * V) <- !.
+term_expr K V (KV * V) <- r_to_val K KV.

@@ -1,0 +1,223 @@
+# Delimited continuations (reset, shift, resume) as a pure library over clause/2.
+#
+#   delimited.reset Goal Ball K     run Goal up to shift Ball (K = none if done)
+#   delimited.shift Ball            suspend up to the nearest enclosing reset
+#   delimited.resume K              resume continuation K (fresh local vars)
+#   delimited.run Goal              run Goal; fault if an uncaught shift escapes
+#
+# Rules:
+#   1. Pure code only (effects inside reset/shift/run are rejected by checking).
+#   2. A continuation K may be resumed multiple times: variables local to K are
+#      copied fresh on each resume, while variables shared with the outside stay
+#      shared.
+#   3. shift across a search boundary (findall, not, forall, minimize, or an
+#      if-then-else condition) or with no enclosing reset raises a fault.
+#   4. Cut (!) inside a clause or resumed continuation is local.
+
+<- notable.
+
+# Fault helpers: passing an atom to an int-typed predicate raises a SortError.
+fault_no_reset : det (int).
+fault_no_reset _.
+
+fault_boundary : det (int).
+fault_boundary _.
+
+# shift with no enclosing reset faults.
+shift _ <- fault_no_reset shift_without_reset.
+
+# reset runs Goal up to the nearest shift (or to completion with K = none).
+reset G Ball K <-
+  run_reset G Ball K.
+
+# resume continues a captured continuation K with fresh copies of its local
+# variables while keeping variables shared with the outside intact.
+resume K <-
+  K = cont Shared Rest,
+  copy_term (Shared, Rest) (Shared, FreshRest),
+  run_goals FreshRest R,
+  (R = done -> true ; fault_no_reset shift_without_reset).
+
+# run executes Goal under the interpreter and faults if an uncaught shift escapes.
+run G <-
+  run_goals [G] Out,
+  (Out = done -> true ; fault_no_reset shift_without_reset).
+
+run_reset G Ball K <-
+  term_variables G OuterVars,
+  run_goals [G] R,
+  (R = done ->
+    K = none
+  ;
+    R = shifted Ball Rest,
+    term_variables Ball BallVars,
+    K = cont (OuterVars, BallVars) Rest
+  ).
+
+run_boundary Gs <-
+  run_goals Gs Out,
+  (Out = done -> true ; fault_boundary shift_across_search_boundary).
+
+# Match qualified or unqualified delimited control goals without naming
+# the module's own namespace prefix in source.
+match_shift G Ball <-
+  not (is_atom G),
+  functor G F 1,
+  (F == shift ; str_atom "delimited.shift" F),
+  arg 1 G Ball.
+
+match_reset G Body Ball K <-
+  not (is_atom G),
+  functor G F 3,
+  (F == reset ; str_atom "delimited.reset" F),
+  arg 1 G Body,
+  arg 2 G Ball,
+  arg 3 G K.
+
+match_resume G K <-
+  not (is_atom G),
+  functor G F 1,
+  (F == resume ; str_atom "delimited.resume" F),
+  arg 1 G K.
+
+match_run G Inner <-
+  not (is_atom G),
+  functor G F 1,
+  (F == run ; str_atom "delimited.run" F),
+  arg 1 G Inner.
+
+# Flatten a conjunction into a list of goals.
+flatten_conj (A, B) Acc Out <-
+  flatten_conj B Acc Mid,
+  flatten_conj A Mid Out.
+flatten_conj G Acc [G | Acc] <-
+  not (G = (_, _)).
+
+# Split a goal list at the first top-level cut (!).
+split_cut [G | Gs] [] Gs <- G == (!).
+split_cut [G | Gs] [G | Before] After <-
+  not (G == (!)),
+  split_cut Gs Before After.
+
+# Run a goal list, respecting local top-level cuts without using host cut (!).
+run_goals [] done.
+run_goals [G | Rest] Out <-
+  (split_cut [G | Rest] Before After ->
+    (run_goals Before R1 ->
+      finish_after_cut R1 After Out
+    ;
+      fail
+    )
+  ;
+    step G Rest Out
+  ).
+
+finish_after_cut done After Out <-
+  run_goals After Out.
+finish_after_cut (shifted B K1) After (shifted B K2) <-
+  append K1 [(!) | After] K2.
+
+step G Gs Out <-
+  (G == true ->
+    run_goals Gs Out
+  ; G == fail ->
+    fail
+  ; G = (A, B) ->
+    run_goals [A, B | Gs] Out
+  ; G = ((C -> T) ; E) ->
+    (run_boundary [C] -> run_goals [T | Gs] Out ; run_goals [E | Gs] Out)
+  ; G = (C -> T) ->
+    (run_boundary [C] -> run_goals [T | Gs] Out ; fail)
+  ; G = (A ; B) ->
+    step_disj A B Gs Out
+  ; G = (not Inner) ->
+    not (run_boundary [Inner]),
+    run_goals Gs Out
+  ; G = (once Inner) ->
+    once (run_goals [Inner] R),
+    finish_sub R Gs Out
+  ; G = (findall Tmpl Inner Bag) ->
+    findall Tmpl (run_boundary [Inner]) Bag,
+    run_goals Gs Out
+  ; G = (forall Cond Act) ->
+    forall (run_boundary [Cond]) (run_boundary [Act]),
+    run_goals Gs Out
+  ; G = (minimize Cost Inner) ->
+    minimize Cost (run_boundary [Inner]),
+    run_goals Gs Out
+  ; match_shift G Ball ->
+    Out = shifted Ball Gs
+  ; match_reset G Body Ball K ->
+    run_reset Body Ball K,
+    run_goals Gs Out
+  ; match_resume G K ->
+    K = cont Shared Rest,
+    copy_term (Shared, Rest) (Shared, FreshRest),
+    run_goals FreshRest R,
+    finish_sub R Gs Out
+  ; match_run G Inner ->
+    run Inner,
+    run_goals Gs Out
+  ; G = (call Inner) ->
+    run_goals [Inner | Gs] Out
+  ;
+    step_call G Gs Out
+  ).
+
+step_disj A B Gs Out <-
+  flatten_conj A [] AList,
+  (split_cut AList Before After ->
+    (run_goals Before R1 ->
+      append After Gs AfterAll,
+      finish_after_cut R1 AfterAll Out
+    ;
+      run_goals [B | Gs] Out
+    )
+  ;
+    (run_goals [A | Gs] Out ; run_goals [B | Gs] Out)
+  ).
+
+step_call G Gs Out <-
+  make_skel G Skel,
+  findall (cl Skel Body) (clause Skel Body) Clauses,
+  (Clauses = [_ | _] ->
+    exec_clauses Clauses G R,
+    finish_sub R Gs Out
+  ;
+    call G,
+    run_goals Gs Out
+  ).
+
+finish_sub done Gs Out <-
+  run_goals Gs Out.
+finish_sub (shifted B K1) [] (shifted B K1).
+finish_sub (shifted B K1) [G | Gs] (shifted B K2) <-
+  append K1 [G | Gs] K2.
+
+# Build a fresh skeleton with the same functor and arity as G so clause/2 never
+# copies G's arguments.
+make_skel G G <- is_atom G.
+make_skel G Skel <- not (is_atom G), functor G F N, functor Skel F N.
+
+exec_clauses [cl H B] G Out <-
+  flatten_conj B [] BList,
+  (split_cut BList Before After ->
+    ((G = H, run_goals Before R1) ->
+      finish_after_cut R1 After Out
+    ;
+      fail
+    )
+  ;
+    G = H, run_goals BList Out
+  ).
+exec_clauses [cl H B, Next | Rest] G Out <-
+  flatten_conj B [] BList,
+  (split_cut BList Before After ->
+    ((G = H, run_goals Before R1) ->
+      finish_after_cut R1 After Out
+    ;
+      exec_clauses [Next | Rest] G Out
+    )
+  ;
+    (G = H, run_goals BList Out ; exec_clauses [Next | Rest] G Out)
+  ).

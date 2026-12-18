@@ -21,7 +21,8 @@ module Infera.Core.Run
 where
 
 import Control.Monad (foldM, forM, forM_, unless, when)
-import Data.List (groupBy, sort, sortBy)
+import Data.List (foldl', groupBy, sort, sortBy)
+import Data.Ord (comparing)
 import Data.Array ((!))
 import qualified Data.Array.IArray as IA
 import Data.Array.Base (getNumElements, numElements, unsafeAt, unsafeRead, unsafeWrite)
@@ -125,6 +126,8 @@ data Choice = Choice
     -- | branch-local constraint store and watched cells
     chStore :: Maybe Mutable.Mark,
     chWatched :: IS.IntSet,
+    -- | branch-local attributed variables (cell addr -> module -> value word)
+    chAttrs :: IM.IntMap (Map.Map String Word'),
     chAlt :: !Alt
   }
 
@@ -167,7 +170,7 @@ data Alt
 data Minimum = Minimum
   { mnEntryHeap :: !Int,
     mnEntryTrail :: !Int,
-    mnBest :: Maybe (Integer, [(Int, Copy)], Map.Map Term TableEntry, DynamicDb, CLP.Store, IS.IntSet)
+    mnBest :: Maybe (Integer, [(Int, Copy)], Map.Map Term TableEntry, DynamicDb, CLP.Store, IS.IntSet, [(Copy, Map.Map String Copy)])
   }
 
 -- | The state of one tabled call's fixpoint, as in the reference engine.
@@ -209,7 +212,8 @@ data Choices = Choices
     csTables :: !(IOArray Int (Map.Map Term TableEntry)),
     csDynamic :: !(IOArray Int (DynamicDb)),
     csStore :: !(IOArray Int (Maybe Mutable.Mark)),
-    csWatched :: !(IOArray Int IS.IntSet)
+    csWatched :: !(IOArray Int IS.IntSet),
+    csAttrs :: !(IOArray Int (IM.IntMap (Map.Map String Word')))
   }
 
 markStride, markH, markTR, markScopes, markNext :: Int
@@ -265,6 +269,8 @@ data Machine = Machine
     mVarCells :: !(IORef (IM.IntMap Int)),
     -- | addresses of watched variables (branch-local)
     mWatched :: !(IORef IS.IntSet),
+    -- | attributed variables (cell addr -> module -> value word, branch-local)
+    mAttrs :: !(IORef (IM.IntMap (Map.Map String Word'))),
     mGCWorkspace :: !(IORef (Maybe GCWorkspace)),
     mSlotStats :: !(Maybe (IORef (Int, Int, Int))),
     -- | Every table completed so far, newest first, with its length. Append
@@ -329,7 +335,7 @@ startCore measured measureSlots limit program query = do
       m <- Machine store program (mkEnv program) core <$> newIORef choices <*> pure counters <*> newIORef []
         <*> newIORef guards <*> newIORef (Map.empty, IM.empty)
         <*> newIORef Map.empty <*> newIORef Map.empty
-        <*> newIORef Nothing <*> pure measured <*> newIORef IM.empty <*> newIORef IS.empty <*> newIORef Nothing <*> pure slots
+        <*> newIORef Nothing <*> pure measured <*> newIORef IM.empty <*> newIORef IS.empty <*> newIORef IM.empty <*> newIORef Nothing <*> pure slots
         <*> newIORef (0, []) <*> newIORef Map.empty
       _ <- allocCells store (max 1 (cpQueryVars core))
       setFreshId store (cpQueryVars core)
@@ -358,15 +364,20 @@ constraintSnapshot m = readIORef (mCLP m) >>= maybe (pure CLP.emptyStore) (Mutab
 constraintMark :: Machine -> IO (Maybe Mutable.Mark)
 constraintMark m = readIORef (mCLP m) >>= traverse (Mutable.mark . fst)
 
+refreshCLPFlag :: Machine -> IO ()
+refreshCLPFlag m = do
+  clpEmpty <- noConstraints m
+  attrs <- readIORef (mAttrs m)
+  writeReg (mStore m) rCLP (if clpEmpty && IM.null attrs then 0 else 1)
+{-# INLINE refreshCLPFlag #-}
+
 restoreConstraints :: Machine -> Maybe Mutable.Mark -> IO ()
 restoreConstraints m saved = do
   current <- readIORef (mCLP m)
   case current of
     Nothing -> pure ()
-    Just (kernel, root) -> do
-      Mutable.rollback kernel (maybe root id saved)
-      watched <- Mutable.watched kernel
-      writeReg (mStore m) rCLP (if IS.null watched then 0 else 1)
+    Just (kernel, root) -> Mutable.rollback kernel (maybe root id saved)
+  refreshCLPFlag m
 
 importConstraints :: Machine -> CLP.Store -> IO ()
 importConstraints m snapshot = constraintKernel m >>= (`Mutable.replaceStore` snapshot)
@@ -410,6 +421,7 @@ pushChoiceWithStore m store alt = do
   readIORef (mDynamic m) >>= unsafeWrite (csDynamic cs) top
   unsafeWrite (csStore cs) top store
   readIORef (mWatched m) >>= unsafeWrite (csWatched cs) top
+  readIORef (mAttrs m) >>= unsafeWrite (csAttrs cs) top
   setChoiceTop m (top + 1)
   setHb s h
   pure top
@@ -435,6 +447,7 @@ pushChoiceMarked m h tr next alt = do
   readIORef (mDynamic m) >>= unsafeWrite (csDynamic cs) top
   unsafeWrite (csStore cs) top store
   readIORef (mWatched m) >>= unsafeWrite (csWatched cs) top
+  readIORef (mAttrs m) >>= unsafeWrite (csAttrs cs) top
   setChoiceTop m (top + 1)
   setHb s h
   pure top
@@ -445,7 +458,7 @@ pushChoiceMarked m h tr next alt = do
 newChoices :: Int -> IO Choices
 newChoices n =
   Choices <$> newArray (0, n * markStride - 1) 0 <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1)
-    <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1)
+    <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1) <*> newArray_ (0, n - 1)
 
 -- | The stack with room for an entry at @top@, grown by doubling.
 choicesFor :: Machine -> Int -> IO Choices
@@ -464,6 +477,7 @@ choicesFor m top = do
       copy (csDynamic cs) (csDynamic grown)
       copy (csStore cs) (csStore grown)
       copy (csWatched cs) (csWatched grown)
+      copy (csAttrs cs) (csAttrs grown)
       writeIORef (mChoices m) grown
       pure grown
 
@@ -498,6 +512,7 @@ readChoice m i = do
     <*> unsafeRead (csDynamic cs) i
     <*> unsafeRead (csStore cs) i
     <*> unsafeRead (csWatched cs) i
+    <*> unsafeRead (csAttrs cs) i
     <*> unsafeRead (csAlts cs) i
 
 writeChoice :: Machine -> Int -> Choice -> IO ()
@@ -511,6 +526,7 @@ writeChoice m i ch = do
   unsafeWrite (csDynamic cs) i (chDynamic ch)
   unsafeWrite (csStore cs) i (chStore ch)
   unsafeWrite (csWatched cs) i (chWatched ch)
+  unsafeWrite (csAttrs cs) i (chAttrs ch)
   unsafeWrite (csAlts cs) i (chAlt ch)
 
 -- | Remove every choice at or above @h@ and its scopes.
@@ -657,7 +673,7 @@ run m cont = case cont of
   CGoals goals base barrier depth next -> runGoals m goals base barrier depth next
   _ -> do
     pending <- readReg (mStore m) rBOUND
-    if pending > 0 then reconciled m (run' m cont) else run' m cont
+    if pending > 0 then reconciled m cont else run' m cont
 
 run' :: Machine -> Cont -> IO Step
 run' m cont = case cont of
@@ -708,7 +724,7 @@ run' m cont = case cont of
       Right n -> do
         let better = case mnBest mn of
               Nothing -> True
-              Just (current, _, _, _, _, _) -> n < current
+              Just (current, _, _, _, _, _, _) -> n < current
         when better $ do
           trailArr <- trailPtr s
           top <- trailTop s
@@ -733,11 +749,19 @@ run' m cont = case cont of
                             copy <- copyOutWith m copiedNames (mnEntryHeap mn) w
                             scan (i - 1) ((addr, copy) : acc)
           bound <- scan (top - 1) []
+          attrs <- readIORef (mAttrs m)
+          savedAttrs <-
+            if IM.null attrs
+              then pure []
+              else forM (IM.toList attrs) $ \(addr, mods) -> do
+                keyCopy <- copyOutWith m copiedNames (mnEntryHeap mn) (refWord addr)
+                modsCopy <- Map.traverseWithKey (\_ w -> copyOutWith m copiedNames (mnEntryHeap mn) w) mods
+                pure (keyCopy, modsCopy)
           tables <- readIORef (mTables m)
           dynamic <- readIORef (mDynamic m)
           store <- constraintSnapshot m
           watched <- readIORef (mWatched m)
-          writeIORef ref mn {mnBest = Just (n, bound, tables, dynamic, store, watched)}
+          writeIORef ref mn {mnBest = Just (n, bound, tables, dynamic, store, watched, savedAttrs)}
         backtrack m
   CExitTable fixRef -> do
     fx <- readIORef fixRef
@@ -788,29 +812,61 @@ runGoals m [] _ _ _ next = run m next
 runGoals m (goal : goals) base barrier depth next = do
   pending <- readReg (mStore m) rBOUND
   if pending > 0
-    then reconciled m (step m goal goals base barrier depth next)
+    then reconciled m (CGoals (goal : goals) base barrier depth next)
     else step m goal goals base barrier depth next
 
 -- | Feed the bindings recorded since the last goal boundary to the
--- constraint store, install what propagation bound, then continue; a
--- contradiction fails and a type error is raised here.
-reconciled :: Machine -> IO Step -> IO Step
-reconciled m continue = do
+-- constraint store and attributed-variable hooks, install what propagation
+-- bound, then continue; a contradiction fails and a type error is raised here.
+reconciled :: Machine -> Cont -> IO Step
+reconciled m cont = do
   let s = mStore m
   addrs <- drainBound s
   watched <- readIORef (mWatched m)
-  let hits = filter (`IS.member` watched) addrs
-  if null hits
-    then continue
+  attrs <- readIORef (mAttrs m)
+  let boundSet = IS.fromList addrs
+      clpHits = IS.toList (IS.intersection watched boundSet)
+      attrHits = if IM.null attrs then [] else [addr | addr <- IS.toList boundSet, IM.member addr attrs]
+  if null clpHits && null attrHits
+    then run' m cont
     else do
-      changes <- forM hits $ \addr -> do
-        ident <- cellId m addr
-        value <- readCell s addr >>= exportFor m
-        pure (ident, value)
-      kernel <- constraintKernel m
-      before <- Mutable.mark kernel
-      result <- Mutable.applyBindings kernel changes
-      acceptMutable m kernel before result continue
+      unifyHooks <-
+        if null attrHits
+          then pure []
+          else do
+            writeIORef (mAttrs m) (foldl' (flip IM.delete) attrs attrHits)
+            refreshCLPFlag m
+            keyed <- forM attrHits $ \addr -> do
+              ident <- cellId m addr
+              valWord <- readCell s addr >>= deref s
+              let mods = maybe Map.empty id (IM.lookup addr attrs)
+              pure [((ident, modName), (modName ++ ".attr_unify_hook", attrVal, valWord)) | (modName, attrVal) <- Map.toAscList mods]
+            pure (map snd (sortBy (comparing fst) (concat keyed)))
+      if null clpHits
+        then dispatchAttrHooks m unifyHooks cont
+        else do
+          changes <- forM clpHits $ \addr -> do
+            ident <- cellId m addr
+            value <- readCell s addr >>= exportFor m
+            pure (ident, value)
+          kernel <- constraintKernel m
+          before <- Mutable.mark kernel
+          result <- Mutable.applyBindings kernel changes
+          acceptMutableWithHooks m kernel before result unifyHooks cont
+
+-- | Dispatch attributed-variable hooks (unify and domain hooks) as normal
+-- compiled calls ahead of @cont@.
+dispatchAttrHooks :: Machine -> [(String, Word', Word')] -> Cont -> IO Step
+dispatchAttrHooks m hooks cont = do
+  let preds = cpPreds (mCore m)
+      goals =
+        [ GCall ref [PWord arg0, PWord arg1] Nothing
+        | (hookName, arg0, arg1) <- hooks,
+          Just ref <- [Map.lookup (hookName, 2) preds]
+        ]
+  case goals of
+    [] -> run' m cont
+    _ -> runGoals m goals 0 0 (contDepth cont) cont
 
 -- | The name of a variable cell: query cells by position, others by their
 -- stable name ('nameCell').
@@ -831,7 +887,7 @@ installStore m previous store = do
   ok <- installConstraintBindings m added
   cells' <- readIORef (mVarCells m)
   writeIORef (mWatched m) (IS.fromList [addr | v <- IS.toList (CLP.stWatched store), Just addr <- [IM.lookup v cells']])
-  writeReg s rCLP (if IS.null (CLP.stWatched store) then 0 else 1)
+  refreshCLPFlag m
   when ok (compactConstraints m)
   pure ok
 
@@ -840,11 +896,19 @@ acceptMutable m kernel before result continue = case result of
   Left err -> raiseError m err
   Right False -> backtrack m
   Right True -> do
-    ok <- syncConstraintChanges m kernel before
+    (ok, _) <- syncConstraintChangesWithHooks m kernel before
     if ok then continue else backtrack m
 
-syncConstraintChanges :: Machine -> Mutable.MutableStore -> Mutable.Mark -> IO Bool
-syncConstraintChanges m kernel before = do
+acceptMutableWithHooks :: Machine -> Mutable.MutableStore -> Mutable.Mark -> Either SolveError Bool -> [(String, Word', Word')] -> Cont -> IO Step
+acceptMutableWithHooks m kernel before result preHooks cont = case result of
+  Left err -> raiseError m err
+  Right False -> backtrack m
+  Right True -> do
+    (ok, postHooks) <- syncConstraintChangesWithHooks m kernel before
+    if ok then dispatchAttrHooks m (preHooks ++ postHooks) cont else backtrack m
+
+syncConstraintChangesWithHooks :: Machine -> Mutable.MutableStore -> Mutable.Mark -> IO (Bool, [(String, Word', Word')])
+syncConstraintChangesWithHooks m kernel before = do
   changed <- Mutable.changesSince kernel before
   newlyWatched <- Mutable.watchedSince kernel before
   let s = mStore m
@@ -853,10 +917,43 @@ syncConstraintChanges m kernel before = do
   cells' <- readIORef (mVarCells m)
   let added = IS.fromList [addr | ident <- IS.toList newlyWatched, Just addr <- [IM.lookup ident cells']]
   modifyIORef' (mWatched m) (`IS.union` added)
-  watched <- Mutable.watched kernel
-  writeReg s rCLP (if IS.null watched then 0 else 1)
+  attrs <- readIORef (mAttrs m)
+  hooks <-
+    if not ok || IM.null attrs
+      then pure []
+      else do
+        -- Unify hooks for attributed cells that CLP(Z) propagation just bound.
+        boundAttrEntries <- fmap concat . forM changed $ \(ident, _) ->
+          case IM.lookup ident cells' of
+            Just addr | Just mods <- IM.lookup addr attrs -> pure [(ident, addr, mods)]
+            _ -> pure []
+        attrsAfter <-
+          if null boundAttrEntries
+            then pure attrs
+            else do
+              let updated = foldl' (\acc (_, addr, _) -> IM.delete addr acc) attrs boundAttrEntries
+              writeIORef (mAttrs m) updated
+              pure updated
+        unifyHooks <- fmap (map snd . sortBy (comparing fst) . concat) . forM boundAttrEntries $ \(ident, addr, mods) -> do
+          valWord <- readCell s addr >>= deref s
+          pure [((ident, modName), (modName ++ ".attr_unify_hook", attrVal, valWord)) | (modName, attrVal) <- Map.toAscList mods]
+        -- Coalesced domain_hook for still-unbound attributed cells narrowed by CLP(Z).
+        narrowed <- Mutable.narrowedSince kernel before
+        domainHooks <-
+          if IS.null narrowed || IM.null attrsAfter
+            then pure []
+            else fmap concat . forM (IS.toAscList narrowed) $ \ident ->
+              case IM.lookup ident cells' of
+                Just addr | Just mods <- IM.lookup addr attrsAfter -> do
+                  w <- readCell s addr >>= deref s
+                  if tagOf w == tagRef && valOf w == addr
+                    then pure [(modName ++ ".domain_hook", attrVal, refWord addr) | (modName, attrVal) <- Map.toAscList mods]
+                    else pure []
+                _ -> pure []
+        pure (unifyHooks ++ domainHooks)
+  refreshCLPFlag m
   when ok (compactConstraints m)
-  pure ok
+  pure (ok, hooks)
 
 installConstraintBindings :: Machine -> [(S.VarId, Term)] -> IO Bool
 installConstraintBindings m = installBindings
@@ -1136,6 +1233,184 @@ step' m goal goals base barrier depth next = case goal of
       Nothing -> do
         args <- mapM (exportFor m) words'
         delegate m (Compound name args) (CGoals goals base barrier depth next)
+  GLeaf "functor" [pt, pn, pa] -> do
+    let s = mStore m
+    wt <- buildArg m base False pt >>= deref s
+    wn <- buildArg m base False pn >>= deref s
+    wa <- buildArg m base False pa >>= deref s
+    let fallback = do
+          args <- mapM (exportFor m) [wt, wn, wa]
+          delegate m (Compound "functor" args) (CGoals goals base barrier depth next)
+    if tagOf wt == tagStr
+      then do
+        f <- readCell s (valOf wt)
+        let arity = funArity f
+        if funKey f == cpCons (mCore m) || arity <= 0
+          then fallback
+          else do
+            (fname, _) <- functorName (symbols s) (funId f)
+            atom <- atmWord <$> internAtom (symbols s) fname
+            ok1 <- unify s wn atom
+            if not ok1
+              then backtrack m
+              else do
+                ok2 <- unify s wa (intWord arity)
+                if ok2 then continue else backtrack m
+      else if tagOf wt == tagRef && tagOf wn == tagAtm && tagOf wa == tagInt && valOf wa > 0
+        then do
+          fname <- atomName (symbols s) (valOf wn)
+          if fname == "cons" || fname == "nil"
+            then fallback
+            else do
+              let arity = valOf wa
+              fid <- internFunctor (symbols s) fname arity
+              addr <- reserveCells s (arity + 1)
+              writeCell s addr (funWord fid arity)
+              forM_ [1 .. arity] $ \i -> writeCell s (addr + i) (refWord (addr + i))
+              ok <- unify s wt (strWord addr)
+              if ok then continue else backtrack m
+        else fallback
+  GLeaf "arg" [pi, pt, pa] -> do
+    let s = mStore m
+    wi <- buildArg m base False pi >>= deref s
+    wt <- buildArg m base False pt >>= deref s
+    wa <- buildArg m base False pa >>= deref s
+    if tagOf wi == tagInt && tagOf wt == tagStr
+      then do
+        f <- readCell s (valOf wt)
+        let idx = valOf wi
+            arity = funArity f
+        if funKey f /= cpCons (mCore m) && idx >= 1 && idx <= arity
+          then do
+            argW <- readCell s (valOf wt + idx)
+            ok <- unify s wa argW
+            if ok then continue else backtrack m
+          else do
+            args <- mapM (exportFor m) [wi, wt, wa]
+            delegate m (Compound "arg" args) (CGoals goals base barrier depth next)
+      else do
+        args <- mapM (exportFor m) [wi, wt, wa]
+        delegate m (Compound "arg" args) (CGoals goals base barrier depth next)
+  GLeaf "put_attr" [pv, pm, pval] -> do
+    let s = mStore m
+    wv <- buildArg m base False pv >>= deref s
+    wm <- buildArg m base False pm >>= deref s
+    wval <- buildArg m base False pval >>= deref s
+    if tagOf wm == tagAtm
+      then do
+        modName <- atomName (symbols s) (valOf wm)
+        if modName == "clpz"
+          then raiseError m (UserError "clpz is a built-in read-only attribute module; use `in` and `#=` constraints instead of put_attr")
+          else if tagOf wv == tagRef
+            then do
+              modifyIORef' (mAttrs m) (IM.alter (Just . maybe (Map.singleton modName wval) (Map.insert modName wval)) (valOf wv))
+              refreshCLPFlag m
+              continue
+            else do
+              tm <- exportFor m wm
+              raiseError m (TypeError "unbound variable and attribute module atom" tm)
+      else do
+        tm <- exportFor m wm
+        raiseError m (TypeError "unbound variable and attribute module atom" tm)
+  GLeaf "get_attr" [pv, pm, pval] -> do
+    let s = mStore m
+    wv <- buildArg m base False pv >>= deref s
+    wm <- buildArg m base False pm >>= deref s
+    wval <- buildArg m base False pval
+    if tagOf wv == tagRef && tagOf wm == tagAtm
+      then do
+        modName <- atomName (symbols s) (valOf wm)
+        if modName == "clpz"
+          then do
+            current <- readIORef (mCLP m)
+            case current of
+              Nothing -> backtrack m
+              Just (kernel, _) -> do
+                ident <- cellId m (valOf wv)
+                dom <- Mutable.domainOf kernel ident
+                case dom of
+                  Nothing -> backtrack m
+                  Just d -> do
+                    tbl <- newIORef IM.empty
+                    dw <- importTermWords s tbl (CLP.domainToTerm d)
+                    ok <- unify s wval dw
+                    if ok then continue else backtrack m
+          else do
+            attrs <- readIORef (mAttrs m)
+            case IM.lookup (valOf wv) attrs >>= Map.lookup modName of
+              Nothing -> backtrack m
+              Just stored -> do
+                ok <- unify s wval stored
+                if ok then continue else backtrack m
+      else backtrack m
+  GLeaf "del_attr" [pv, pm] -> do
+    let s = mStore m
+    wv <- buildArg m base False pv >>= deref s
+    wm <- buildArg m base False pm >>= deref s
+    if tagOf wm == tagAtm
+      then do
+        modName <- atomName (symbols s) (valOf wm)
+        if modName == "clpz"
+          then raiseError m (UserError "clpz is a built-in read-only attribute module; del_attr is not supported on clpz")
+          else if tagOf wv == tagRef
+            then do
+              let removeMod Nothing = Nothing
+                  removeMod (Just mods) =
+                    let mods' = Map.delete modName mods
+                     in if Map.null mods' then Nothing else Just mods'
+              modifyIORef' (mAttrs m) (IM.alter removeMod (valOf wv))
+              refreshCLPFlag m
+              continue
+            else do
+              tm <- exportFor m wm
+              raiseError m (TypeError "unbound variable and attribute module atom" tm)
+      else do
+        tm <- exportFor m wm
+        raiseError m (TypeError "unbound variable and attribute module atom" tm)
+  GLeaf "clpz.attribute_goals" [pv, pg, pt] -> do
+    let s = mStore m
+    wv <- buildArg m base False pv >>= deref s
+    wg <- buildArg m base False pg
+    wt <- buildArg m base False pt
+    domM <-
+      if tagOf wv == tagRef
+        then readIORef (mCLP m) >>= maybe (pure Nothing) (\(kernel, _) -> cellId m (valOf wv) >>= Mutable.domainOf kernel)
+        else pure Nothing
+    case domM of
+      Just d -> do
+        tbl <- newIORef IM.empty
+        dw <- importTermWords s tbl (CLP.domainToTerm d)
+        inKey <- internFunctor (symbols s) "in" 2
+        inWord <- structure2 s (funWord inKey 2) wv dw
+        consW <- structure2 s (cpCons (mCore m)) inWord wt
+        ok <- unify s wg consW
+        if ok then continue else backtrack m
+      Nothing -> do
+        ok <- unify s wg wt
+        if ok then continue else backtrack m
+  GLeaf "copy_term" [psrc, ptgt] -> do
+    let s = mStore m
+    wsrc <- buildArg m base False psrc
+    wtgt <- buildArg m base False ptgt
+    attrs <- readIORef (mAttrs m)
+    copied <- if IM.null attrs then nativeCopyWord s wsrc else nativeCopyWordWithAttrs m wsrc
+    ok <- unify s wtgt copied
+    if ok then continue else backtrack m
+  GLeaf "copy_term_nat" [psrc, ptgt] -> do
+    let s = mStore m
+    wsrc <- buildArg m base False psrc
+    wtgt <- buildArg m base False ptgt
+    copied <- nativeCopyWord s wsrc
+    ok <- unify s wtgt copied
+    if ok then continue else backtrack m
+  GLeaf "term_variables" [pt, pvs] -> do
+    let s = mStore m
+    wt <- buildArg m base False pt
+    wvs <- buildArg m base False pvs
+    vars <- nativeTermVars s wt
+    list <- foldM (\tl v -> structure2 s (cpCons (mCore m)) v tl) (cpNil (mCore m)) (reverse vars)
+    ok <- unify s wvs list
+    if ok then continue else backtrack m
   GLeaf name patterns -> do
     args <- mapM (\p -> buildArg m base False p >>= exportFor m) patterns
     delegate m (Compound name args) (CGoals goals base barrier depth next)
@@ -1158,10 +1433,12 @@ step' m goal goals base barrier depth next = case goal of
       then do
         same <- equiv (mStore m) wa wb
         if same then backtrack m else continue
-      else do
-        ta <- exportFor m wa
-        tb <- exportFor m wb
-        delegate m (Compound "neq" [ta, tb]) (CGoals goals base barrier depth next)
+      else case Map.lookup ("coroutine.std_coroutine_dif", 2) (cpPreds (mCore m)) of
+        Just ref -> runGoals m (GCall ref [PWord wa, PWord wb] Nothing : goals) base barrier depth next
+        Nothing -> do
+          ta <- exportFor m wa
+          tb <- exportFor m wb
+          delegate m (Compound "neq" [ta, tb]) (CGoals goals base barrier depth next)
   -- The store is taken once: a selector thunk per use was allocated here.
   GIs target expr plan -> case plan of
     PlanNone -> do
@@ -1319,6 +1596,103 @@ stabilize s base pattern = case pattern of
 -- activation block aliasing those words; extra compiled goals run after
 -- them in the same block. Cuts stay local.
 -- | An integer word (immediate or boxed), or Nothing.
+-- | Structural copy on the heap, sharing ground subterms in O(1).
+nativeCopyWord :: Store -> Word' -> IO Word'
+nativeCopyWord s word0 = do
+  tableRef <- newIORef IM.empty
+  let go w0 = do
+        w <- deref s w0
+        case tagOf w of
+          t | t == tagRef -> do
+                tbl <- readIORef tableRef
+                case IM.lookup (valOf w) tbl of
+                  Just addr -> pure (refWord addr)
+                  Nothing -> do
+                    addr <- allocCells s 1
+                    writeIORef tableRef (IM.insert (valOf w) addr tbl)
+                    pure (refWord addr)
+            | t == tagStr -> do
+                g <- isGroundWord s w
+                if g
+                  then pure w
+                  else do
+                    f <- readCell s (valOf w)
+                    let n = funArity f
+                    children <- forM [1 .. n] $ \i -> readCell s (valOf w + i) >>= go
+                    structureWord s (funKey f) children
+            | otherwise -> pure w
+  go word0
+
+-- | Structural copy on the heap that also copies reachable attributes from
+-- @mAttrs@ onto the freshly allocated copied variable cells.
+nativeCopyWordWithAttrs :: Machine -> Word' -> IO Word'
+nativeCopyWordWithAttrs m word0 = do
+  let s = mStore m
+  attrs0 <- readIORef (mAttrs m)
+  tableRef <- newIORef IM.empty
+  pendingRef <- newIORef []
+  let go w0 = do
+        w <- deref s w0
+        case tagOf w of
+          t | t == tagRef -> do
+                let oldAddr = valOf w
+                tbl <- readIORef tableRef
+                case IM.lookup oldAddr tbl of
+                  Just newAddr -> pure (refWord newAddr)
+                  Nothing -> do
+                    newAddr <- allocCells s 1
+                    writeIORef tableRef (IM.insert oldAddr newAddr tbl)
+                    when (IM.member oldAddr attrs0) $ modifyIORef' pendingRef ((oldAddr, newAddr) :)
+                    pure (refWord newAddr)
+            | t == tagStr -> do
+                g <- isGroundWord s w
+                if g
+                  then pure w
+                  else do
+                    f <- readCell s (valOf w)
+                    let n = funArity f
+                    children <- forM [1 .. n] $ \i -> readCell s (valOf w + i) >>= go
+                    structureWord s (funKey f) children
+            | otherwise -> pure w
+      drainPending = do
+        pend <- readIORef pendingRef
+        unless (null pend) $ do
+          writeIORef pendingRef []
+          forM_ (reverse pend) $ \(oldAddr, newAddr) ->
+            case IM.lookup oldAddr attrs0 of
+              Nothing -> pure ()
+              Just mods -> do
+                mods' <- Map.traverseWithKey (\_ valW -> go valW) mods
+                modifyIORef' (mAttrs m) (IM.insert newAddr mods')
+          drainPending
+  copied <- go word0
+  drainPending
+  refreshCLPFlag m
+  pure copied
+
+-- | Unique unbound variables of a term in left-to-right order, skipping ground subterms in O(1).
+nativeTermVars :: Store -> Word' -> IO [Word']
+nativeTermVars s word0 = do
+  seenRef <- newIORef IS.empty
+  accRef <- newIORef []
+  let go w0 = do
+        w <- deref s w0
+        case tagOf w of
+          t | t == tagRef -> do
+                seen <- readIORef seenRef
+                let a = valOf w
+                unless (IS.member a seen) $ do
+                  writeIORef seenRef (IS.insert a seen)
+                  modifyIORef' accRef (w :)
+            | t == tagStr -> do
+                g <- isGroundWord s w
+                unless g $ do
+                  f <- readCell s (valOf w)
+                  forM_ [1 .. funArity f] $ \i -> readCell s (valOf w + i) >>= go
+            | otherwise -> pure ()
+  go word0
+  reverse <$> readIORef accRef
+
 integerOf :: Machine -> Word' -> IO (Maybe Integer)
 integerOf m w0 = do
   let s = mStore m
@@ -1541,7 +1915,7 @@ delegate m goal cont = case goal of
       Just action -> do
         before <- Mutable.mark kernel
         result <- action
-        acceptMutable m kernel before result (run m cont)
+        acceptMutableWithHooks m kernel before result [] cont
   Compound "label" [list] -> label list
   -- minimize Cost (label Vs), compiled to branch and bound ('compileGoal').
   Compound "$label_min" [cost, list] -> do
@@ -1619,7 +1993,7 @@ minimumBound ref = do
   minimum' <- readIORef ref
   pure (case mnBest minimum' of
     Nothing -> Nothing
-    Just (value, _, _, _, _, _) -> Just value)
+    Just (value, _, _, _, _, _, _) -> Just value)
 
 nativeMinimumNode :: Machine -> Term -> [S.VarId] -> IORef Minimum -> Cont -> IO Step
 nativeMinimumNode m cost variables ref cont = do
@@ -1753,7 +2127,7 @@ commitsWithoutCall !rerunFree = go
       GCut -> True
       GUnify {} -> goalsWithoutCall gs
       GEquiv {} -> goalsWithoutCall gs
-      GNeq {} -> goalsWithoutCall gs
+      GNeq {} -> False
       GIs {} -> goalsWithoutCall gs
       GCmp {} -> goalsWithoutCall gs
       GCheck {} -> goalsWithoutCall gs
@@ -2062,7 +2436,7 @@ streamCode m !stream !pc !sp !base !barrier !depth !next = case () of
     | op == opCheckBound -> do
         pending <- readReg s rBOUND
         if pending > 0
-          then reconciled m (streamCode m stream (pc + 1) sp base barrier depth next)
+          then reconciled m (CStream stream (pc + 1) base barrier depth (-1) (-1) next)
           else streamCode m stream (pc + 1) sp base barrier depth next
     | op == opCut -> cutTo m barrier >> streamCode m stream (pc + 1) sp base barrier depth next
     | op == opFail -> backtrack m
@@ -3094,6 +3468,7 @@ backtrackChoice m top =
       unsafeRead (csMarks cs) (at + markScopes) >>= truncateScopes m
       unsafeRead (csTables cs) index >>= writeIORef (mTables m)
       unsafeRead (csDynamic cs) index >>= writeIORef (mDynamic m)
+      unsafeRead (csAttrs cs) index >>= writeIORef (mAttrs m)
       unsafeRead (csStore cs) index >>= restoreConstraints m
       unsafeRead (csWatched cs) index >>= writeIORef (mWatched m)
       writeReg s rBOUND 0
@@ -3180,7 +3555,7 @@ backtrackChoice m top =
             then raiseItems m issues (backtrack m)
             else case mnBest mn of
               Nothing -> backtrack m
-              Just (_, bound, tables, dynamic, store, _) -> do
+              Just (_, bound, tables, dynamic, store, _, savedAttrs) -> do
                 -- The old entry store must not record the writes that
                 -- reconstruct an already-propagated winning state.
                 writeReg s rCLP 0
@@ -3188,6 +3563,13 @@ backtrackChoice m top =
                 forM_ bound $ \(addr, copy) -> do
                   w <- rebuildCopyWith m True fresh copy
                   bind s addr w
+                restoredAttrsList <- forM savedAttrs $ \(keyCopy, modsCopy) -> do
+                  kw <- rebuildCopyWith m True fresh keyCopy >>= deref s
+                  if tagOf kw == tagRef
+                    then do
+                      mods' <- traverse (rebuildCopyWith m True fresh) modsCopy
+                      pure [(valOf kw, mods')]
+                    else pure []
                 rebuilt <- readIORef fresh
                 previousCells <- readIORef (mVarCells m)
                 let older = IM.filter (< mnEntryHeap mn) previousCells
@@ -3202,9 +3584,10 @@ backtrackChoice m top =
                 writeIORef (mVarCells m) restoredCells
                 writeIORef (mTables m) tables
                 writeIORef (mDynamic m) dynamic
+                writeIORef (mAttrs m) (IM.fromList (concat restoredAttrsList))
                 importConstraints m store
                 writeIORef (mWatched m) restoredWatched
-                writeReg s rCLP (if IS.null (CLP.stWatched store) then 0 else 1)
+                refreshCLPFlag m
                 -- The winner's store already holds these bindings.
                 writeReg s rBOUND 0
                 run m cont
@@ -3746,19 +4129,42 @@ exportState m = do
   bindings <- forM [0 .. n - 1] $ \i -> do
     term <- exportTermWith s True names next (refWord i)
     pure (i, term)
-  fresh <- freshId s
+  attrs <- readIORef (mAttrs m)
+  exportedAttrs <-
+    if IM.null attrs
+      then pure Map.empty
+      else do
+        pairs <- forM (IM.toList attrs) $ \(addr, mods) -> do
+          w <- deref s (refWord addr)
+          if tagOf w == tagRef && valOf w == addr
+            then do
+              varTerm <- exportTermWith s True names next (refWord addr)
+              case varTerm of
+                Var vid -> forM (Map.toList mods) $ \(modName, valW) -> do
+                  valTerm <- exportTermWith s True names next valW
+                  pure ((vid, modName), valTerm)
+                _ -> pure []
+            else pure []
+        pure (Map.fromList (concat pairs))
+  fresh <- readIORef next
   store <- constraintSnapshot m
   tables <- readIORef (mTables m)
   dynamic <- readIORef (mDynamic m)
   dynamicExport <- Map.traverseWithKey (\k -> mapM (dynFactToTerm m k) . toList) dynamic
   let subst = IM.fromList [(i, term) | (i, term) <- bindings, term /= Var i]
       base = initialState fresh
-  pure
-    base
-      { ssStore = store {CLP.stSubst = IM.union subst (CLP.stSubst store)},
-        ssTables = tables,
-        ssDynamic = dynamicExport
-      }
+      st0 =
+        base
+          { ssStore = store {CLP.stSubst = IM.union subst (CLP.stSubst store)},
+            ssAttributes = exportedAttrs,
+            ssTables = tables,
+            ssDynamic = dynamicExport
+          }
+      residuals =
+        if Map.null exportedAttrs
+          then []
+          else Reference.computeResidualGoals (mProgram m) [0 .. n - 1] st0
+  pure st0 {ssResidualGoals = residuals}
 
 -- | Export a goal for @call/N@ and the leaf builtins: distinct unbound
 -- cells become variables @0, 1, ...@ whose words the alias table records.
@@ -3857,13 +4263,23 @@ callTabled m predicate cont0 = do
 -- | Does the saved call mention a constrained variable?
 callConstrained :: Machine -> Int -> Int -> IO Bool
 callConstrained m saved arity = do
-  current <- readIORef (mCLP m)
-  case current of
-    Nothing -> pure False
-    Just (kernel, _) -> do
-      watched <- Mutable.watched kernel
-      args <- forM [0 .. arity - 1] $ \i -> readCell (mStore m) (saved + i) >>= exportFor m
-      pure (any (`IS.member` watched) (concatMap S.termVarIds args))
+  attrs <- readIORef (mAttrs m)
+  hasAttr <-
+    if IM.null attrs
+      then pure False
+      else do
+        vars <- concat <$> forM [0 .. arity - 1] (\i -> readCell (mStore m) (saved + i) >>= nativeTermVars (mStore m))
+        pure (any (\w -> IM.member (valOf w) attrs) vars)
+  if hasAttr
+    then pure True
+    else do
+      current <- readIORef (mCLP m)
+      case current of
+        Nothing -> pure False
+        Just (kernel, _) -> do
+          watched <- Mutable.watched kernel
+          args <- forM [0 .. arity - 1] $ \i -> readCell (mStore m) (saved + i) >>= exportFor m
+          pure (any (`IS.member` watched) (concatMap S.termVarIds args))
 
 -- | One fixpoint iteration. Proven linear recursion consumes only the last
 -- round's fresh answers; other shapes retain the complete partial table.
@@ -4304,8 +4720,9 @@ collect m cont nargs = do
         AltBetween _ _ saved c -> markCell saved >> markCont c
         AltMinimize ref _ c -> do
           mn <- readIORef ref
-          forM_ (mnBest mn) $ \(_, bound, _, _, _, watched) -> do
+          forM_ (mnBest mn) $ \(_, bound, _, _, _, watched, savedAttrs) -> do
             forM_ bound $ \(addr, copy) -> markCell addr >> markCopy copy
+            forM_ savedAttrs $ \(kc, mc) -> markCopy kc >> mapM_ markCopy mc
             markWatched watched
           markCont c
         AltLabel _ _ _ c -> markCont c
@@ -4317,12 +4734,15 @@ collect m cont nargs = do
       -- cells, must survive even when a local has no remaining goal use.
       markWatched watched = forM_ (IS.toList watched) $ \addr ->
         when (addr >= 0 && addr < top) (markCell addr)
+      markAttrs attrs = forM_ (IM.toList attrs) $ \(addr, mods) ->
+        when (addr >= 0 && addr < top) (markCell addr >> mapM_ markWord mods)
   -- The query block is a root even when no continuation names it any
   -- more: the answer is exported from it.
   forM_ [0 .. queryCells - 1] markCell
   forM_ [0 .. nargs - 1] $ \i -> readArg s i >>= markWord
   markCont cont
   readIORef (mWatched m) >>= markWatched
+  readIORef (mAttrs m) >>= markAttrs
   pendingCount0 <- readReg s rBOUND
   when (pendingCount0 > 0) $ do
     pending <- boundPtr s
@@ -4334,6 +4754,7 @@ collect m cont nargs = do
     choice <- readChoice m i
     markAlt (chAlt choice)
     markWatched (chWatched choice)
+    markAttrs (chAttrs choice)
   drain
   streamBases <- readIORef streamBasesRef
   forM_ (IS.toList streamBases) $ \base -> do
@@ -4482,12 +4903,13 @@ collect m cont nargs = do
           mn <- readIORef ref
           best' <- case mnBest mn of
             Nothing -> pure Nothing
-            Just (n, bound, tables, dynamic, store, watched) -> do
+            Just (n, bound, tables, dynamic, store, watched, savedAttrs) -> do
               bound' <- forM bound $ \(addr, copy) -> (,) <$> forward addr <*> relocCopy copy
+              savedAttrs' <- forM savedAttrs $ \(kc, mc) -> (,) <$> relocCopy kc <*> traverse relocCopy mc
               watchedList <- forM (IS.toList watched) $ \addr -> do
                 keep <- liveCell addr
                 if keep then (: []) <$> forward addr else pure []
-              pure (Just (n, bound', tables, dynamic, store, IS.fromList (concat watchedList)))
+              pure (Just (n, bound', tables, dynamic, store, IS.fromList (concat watchedList), savedAttrs'))
           entryHeap' <- forward (mnEntryHeap mn)
           entryTrail' <- unsafeRead keptBelow (mnEntryTrail mn)
           writeIORef ref mn {mnEntryHeap = entryHeap', mnEntryTrail = entryTrail', mnBest = best'}
@@ -4498,6 +4920,19 @@ collect m cont nargs = do
           AltNative predicate kernel <$> forward saved <*> forward entryH <*> unsafeRead keptBelow entryTR <*> pure d <*> relocCont c
         AltDynFacts key factsSeq saved arity c ->
           AltDynFacts key factsSeq <$> forward saved <*> pure arity <*> relocCont c
+      relocAttrs attrs =
+        if IM.null attrs
+          then pure IM.empty
+          else do
+            pairs <- forM (IM.toList attrs) $ \(addr, mods) -> do
+              keep <- liveCell addr
+              if keep
+                then do
+                  addr' <- forward addr
+                  mods' <- traverse reloc mods
+                  pure [(addr', mods')]
+                else pure []
+            pure (IM.fromList (concat pairs))
   cont' <- relocCont cont
   forM_ [0 .. nargs - 1] $ \i -> readArg s i >>= reloc >>= writeArg s i
   varCells <- readIORef (mVarCells m)
@@ -4510,6 +4945,7 @@ collect m cont nargs = do
     keep <- liveCell addr
     if keep then (: []) <$> forward addr else pure []
   writeIORef (mWatched m) (IS.fromList (concat watched'))
+  readIORef (mAttrs m) >>= relocAttrs >>= writeIORef (mAttrs m)
   pendingCount <- readReg s rBOUND
   when (pendingCount > 0) $ do
     pendingAddrs <- drainBound s
@@ -4524,7 +4960,8 @@ collect m cont nargs = do
     watchedList <- forM (IS.toList (chWatched choice)) $ \addr -> do
       keep <- liveCell addr
       if keep then (: []) <$> forward addr else pure []
-    writeChoice m i choice {chH = h', chTR = tr', chAlt = alt', chWatched = IS.fromList (concat watchedList)}
+    attrs' <- relocAttrs (chAttrs choice)
+    writeChoice m i choice {chH = h', chTR = tr', chAlt = alt', chWatched = IS.fromList (concat watchedList), chAttrs = attrs'}
   -- Names move with their surviving cells; sliding keeps address order.
   knownIds <- readIORef (logicalIds s)
   retainedIds <- fmap concat . forM (IM.toAscList knownIds) $ \(addr, v) -> do

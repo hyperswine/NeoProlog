@@ -1,0 +1,34 @@
+# Exact rational mortgage calculator using std/clpq.
+# Runs in any direction: solve for repayment R, principal P, or balance B.
+
+<- import "std/clpq".
+<- notable.
+
+# mortgage Principal Periods Rate Repayment Balance
+mortgage P 0 _ _ P.
+mortgage P T I R B <-
+  T > 0,
+  clpq.lin (P1 = P * (1 + I) - R),
+  U is T - 1,
+  mortgage P1 U I R B.
+mortgage : unsafe.
+mortgage : partial.
+
+# Exact monthly repayment for a 1000 loan over 12 months at 1% monthly interest:
+repayment_float P T I F <-
+  mortgage P T I R 0,
+  clpq.rat_float R F.
+repayment_float : unsafe.
+repayment_float : partial.
+
+# Maximum principal borrowable for a given monthly payment:
+principal_float T I R F <-
+  mortgage P T I R 0,
+  clpq.rat_float P F.
+principal_float : unsafe.
+principal_float : partial.
+
+> mortgage 1000 12 (1 / 100) R 0?
+> mortgage P 12 (1 / 100) 90 0?
+> repayment_float 1000 12 (1 / 100) F?
+> principal_float 12 (1 / 100) 90 F?

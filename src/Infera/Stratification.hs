@@ -165,7 +165,7 @@ needsWellFounded prog = unsafePerformIO $ do
       pure answer
 {-# NOINLINE needsWellFounded #-}
 
--- | Programs that only the reference engine runs: attributed variables
--- reachable from the goals, or negation through tabled recursion.
+-- | Programs that only the reference engine runs: negation through tabled
+-- recursion. Attributed variables now run on the Core engine.
 needsReference :: Program -> [Term] -> Bool
-needsReference prog goals = reachesAttributes prog goals || needsWellFounded prog
+needsReference prog _ = needsWellFounded prog

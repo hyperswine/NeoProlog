@@ -29,6 +29,7 @@ module Infera.Engine.Reference
     renameApart,
     solveQuery,
     traceQuery,
+    computeResidualGoals,
 
     -- * Answers
     Answer (..),
@@ -376,26 +377,37 @@ hasVarAttrs v attrs = case Map.lookupGE (v, "") attrs of
   Nothing -> False
 
 -- Hooks run at goal boundaries, so all of a head has unified before a hook
--- observes it. Only variables recorded as newly bound in the store are
--- inspected, in ascending (var, module) order.
+-- observes it. Only variables recorded as newly bound or domain-narrowed in
+-- the store are inspected, in ascending (var, module) order.
 wakeAttributes :: Env -> Int -> SolverState -> Search
-wakeAttributes env fuel st = case drainPendingAttrs (ssStore st) of
-  ([], _) -> [Found st]
-  (rawPending, store0) ->
-    let go (attrs, store, hooksAcc) v =
-          let val = walk (stSubst store) (Var v)
-           in if val == Var v
-                then (attrs, store, hooksAcc)
-                else
-                  let (entries, attrs') = takeVarAttrs v attrs
-                      store' = unwatchAttrVar v store
-                      hooks = [Compound (m ++ ".attr_unify_hook") [attrVal, val] | (m, attrVal) <- entries]
-                   in (attrs', store', hooksAcc ++ hooks)
-        (attrsFinal, storeFinal, allHooks) =
-          foldl' go (ssAttributes st, store0, []) (IS.toAscList (IS.fromList rawPending))
-     in if null allHooks
-          then [Found st {ssStore = storeFinal, ssAttributes = attrsFinal}]
-          else solveGoals env fuel st {ssStore = storeFinal, ssAttributes = attrsFinal} allHooks
+wakeAttributes env fuel st =
+  let (rawPending, store0) = drainPendingAttrs (ssStore st)
+      (narrowedVars, store1) = drainNarrowedAttrs store0
+   in if null rawPending && IS.null narrowedVars
+        then [Found st]
+        else
+          let go (attrs, store, hooksAcc) v =
+                let val = walk (stSubst store) (Var v)
+                 in if val == Var v
+                      then (attrs, store, hooksAcc)
+                      else
+                        let (entries, attrs') = takeVarAttrs v attrs
+                            store' = unwatchAttrVar v store
+                            hooks = [Compound (m ++ ".attr_unify_hook") [attrVal, val] | (m, attrVal) <- entries]
+                         in (attrs', store', hooksAcc ++ hooks)
+              (attrsFinal, storeFinal, unifyHooks) =
+                foldl' go (ssAttributes st, store1, []) (IS.toAscList (IS.fromList rawPending))
+              domainHooks =
+                [ Compound (m ++ ".domain_hook") [attrVal, Var v]
+                | v <- IS.toAscList narrowedVars,
+                  walk (stSubst storeFinal) (Var v) == Var v,
+                  (m, attrVal) <- fst (takeVarAttrs v attrsFinal),
+                  Just _ <- [lookupPred (m ++ ".domain_hook", 2) (envProg env)]
+                ]
+              allHooks = unifyHooks ++ domainHooks
+           in if null allHooks
+                then [Found st {ssStore = storeFinal, ssAttributes = attrsFinal}]
+                else solveGoals env fuel st {ssStore = storeFinal, ssAttributes = attrsFinal} allHooks
 
 -- | The body that @call@ runs. What its variables stand for now is part of
 -- it, so a condition or a cut held in a variable keeps its meaning. A bare
@@ -419,17 +431,24 @@ solveGoalRaw env fuel st g0 =
             then opaque (solveGoal env fuel st (calledBody s (negate (ssFresh st) - 1) goal))
             else [BranchError (TypeError "callable" goal)]
         Compound "put_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
+          (_, Atom "clpz") -> [BranchError (UserError "clpz is a built-in read-only attribute module; use `in` and `#=` constraints instead of put_attr")]
           (Var v,Atom m) -> [Found st{ssStore=watchAttrVar v store, ssAttributes=Map.insert (v,m) value (ssAttributes st)}]
           (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" (deepWalk s other))]
         Compound "get_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
+          (Var v,Atom "clpz") -> maybe [] (\d -> checked st (storeUnify store value (domainToTerm d))) (domainOf store v)
           (Var v,Atom m) -> maybe [] (\x->checked st(storeUnify store value x)) (Map.lookup(v,m)(ssAttributes st))
           _ -> []
         Compound "del_attr" [variable,moduleName] -> case (walk s variable,walk s moduleName) of
+          (_, Atom "clpz") -> [BranchError (UserError "clpz is a built-in read-only attribute module; del_attr is not supported on clpz")]
           (Var v,Atom m) ->
             let attrs' = Map.delete (v,m) (ssAttributes st)
                 store' = if hasVarAttrs v attrs' then store else unwatchAttrVar v store
              in [Found st{ssStore=store', ssAttributes=attrs'}]
           (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" (deepWalk s other))]
+        Compound "clpz.attribute_goals" [variable,goals,tailGoals] -> case walk s variable of
+          Var v | Just d <- domainOf store v ->
+            checked st (storeUnify store goals (Compound "cons" [Compound "in" [Var v, domainToTerm d], tailGoals]))
+          _ -> checked st (storeUnify store goals tailGoals)
         Compound "copy_term" [source,target] -> copyAttributed st source target
         Compound "copy_term_nat" [source,target] -> solveGoalRaw env fuel st (Compound "$copy_plain" [source,target])
         Compound "$copy_plain" [source,target] ->
@@ -1510,28 +1529,33 @@ solveQuery prog = solveQueryIn (mkEnv prog) prog
 traceQuery :: Program -> Query -> Search
 traceQuery prog = solveQueryIn (mkEnv prog) {envTrace = Just (TraceContext [] Nothing)} prog
 
+computeResidualGoals :: Program -> [VarId] -> SolverState -> [Term]
+computeResidualGoals prog queryVarIds st =
+  let seeds = nub (queryVarIds ++ concatMap (termVarIds . deepWalk (subst st) . Var) queryVarIds)
+      close vs =
+        let next = nub (vs ++ [w | ((v, _), a) <- Map.toList (ssAttributes st), v `elem` vs, w <- termVarIds (deepWalk (subst st) a)])
+         in if next == vs then vs else close next
+      visible = close seeds
+   in concat [attributeGoals v m value | ((v, m), value) <- Map.toAscList (ssAttributes st), v `elem` visible]
+  where
+    attributeGoals v m value =
+      let key = (m ++ ".attribute_goals", 3)
+          next = ssFresh st
+          goal = Compound (fst key) [Var v, Var next, nil]
+       in case lookupPred key prog of
+            Nothing -> [Compound "put_attr" [Var v, Atom m, deepWalk (subst st) value]]
+            Just _ -> case [deepWalk (subst s) (Var next) | Found s <- solveGoal (mkEnv prog) maxResolutionDepth st {ssFresh = next + 1} goal] of
+              first : _ -> case unfoldCons first of (xs, Nothing) -> xs; _ -> []
+              _ -> []
+
 solveQueryIn :: Env -> Program -> Query -> Search
 solveQueryIn env prog q =
   let barrier = -1
       goals = map (replaceCuts barrier) (queryGoals q)
    in map residual (consumeMarkers barrier (solveGoals env maxResolutionDepth (initialState (queryNVars q)) goals))
   where
-    residual (Found st) =
-      let seeds=nub(map snd(queryNames q) ++ concatMap (termVarIds . deepWalk(subst st) . Var . snd) (queryNames q))
-          close vs=let next=nub(vs++[w | ((v,_),a)<-Map.toList(ssAttributes st),v `elem` vs,w<-termVarIds(deepWalk(subst st)a)])
-                   in if next==vs then vs else close next
-          visible=close seeds
-          goals=concat [attributeGoals st v m value | ((v,m),value)<-Map.toAscList(ssAttributes st),v `elem` visible]
-      in Found st{ssResidualGoals=goals}
-    residual item=item
-    attributeGoals st v m value =
-      let key=(m++".attribute_goals",3); next=ssFresh st
-          goal=Compound(fst key)[Var v,Var next,nil]
-      in case lookupPred key prog of
-        Nothing->[Compound "put_attr"[Var v,Atom m,deepWalk(subst st)value]]
-        Just _->case [deepWalk(subst s)(Var next) | Found s<-solveGoal(mkEnv prog) maxResolutionDepth st{ssFresh=next+1} goal] of
-          first:_->case unfoldCons first of (xs,Nothing)->xs; _->[]
-          _->[]
+    residual (Found st) = Found st {ssResidualGoals = computeResidualGoals prog (map snd (queryNames q)) st}
+    residual item = item
 
 data Answer = Answer
   { -- | Undefined in the well-founded model: neither true nor false.

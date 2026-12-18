@@ -779,6 +779,7 @@ builtinDet name arity = case (name, arity) of
   ("put_attr", 3) -> Just Semidet
   ("get_attr", 3) -> Just Semidet
   ("del_attr", 2) -> Just Semidet
+  ("clpz.attribute_goals", 3) -> Just Semidet
   ("copy_term_nat", 2) -> Just Semidet
   ("std_native_between", 3) -> Just Nondet
   ("std_native_msort", 2) -> Just Semidet

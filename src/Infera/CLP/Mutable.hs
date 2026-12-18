@@ -9,7 +9,7 @@
 module Infera.CLP.Mutable
   ( MutableStore, Mark, new, newWithStats, freeze, replaceStore, mark, rollback,
     commit, historySize, storageSizes,
-    changesSince, watchedSince, getSubst, walk, deepWalk, domainOf, watched, constraintCount,
+    changesSince, watchedSince, narrowedSince, getSubst, walk, deepWalk, domainOf, watched, constraintCount,
     statistics, storeUnify, applyBindings, storeBind, addRelation, addDiseq,
     addDomain, addDomains, addAllDifferent, addGlobal, addReified, propagate,
   ) where
@@ -33,7 +33,7 @@ import Infera.Syntax (Term (..), VarId, mkList)
 import Infera.Unify (Subst)
 
 data Variable = Variable !(Maybe Term) !(Maybe Domain) !IntSet
-data Undo = Undo !(IO ()) !(Maybe VarId) !(Maybe IntSet)
+data Undo = Undo !(IO ()) !(Maybe VarId) !(Maybe IntSet) !(Maybe VarId)
 newtype Mark = Mark Int deriving (Eq, Ord, Show)
 data Residuals = Original [Constraint] | Derived
 
@@ -109,7 +109,7 @@ storageSizes ms = (,) <$> (IM.size <$> readIORef (variables ms))
 
 record :: MutableStore -> Maybe VarId -> IO () -> IO ()
 record ms variable undo = do
-  modifyIORef' (trail ms) (Undo undo variable Nothing :)
+  modifyIORef' (trail ms) (Undo undo variable Nothing Nothing :)
   modifyIORef' (depth ms) (+ 1)
 
 rollback :: MutableStore -> Mark -> IO ()
@@ -121,7 +121,7 @@ rollback ms (Mark target) = go
         entries <- readIORef (trail ms)
         case entries of
           [] -> error "Infera.CLP.Mutable: missing undo entry"
-          Undo undo _ _ : rest -> do
+          Undo undo _ _ _ : rest -> do
             undo
             writeIORef (trail ms) rest
             writeIORef (depth ms) (current - 1)
@@ -133,7 +133,7 @@ changesSince :: MutableStore -> Mark -> IO [(VarId, Term)]
 changesSince ms (Mark start) = do
   current <- readIORef (depth ms)
   entries <- readIORef (trail ms)
-  let touched = IS.fromList [v | Undo _ (Just v) _ <- take (max 0 (current - start)) entries]
+  let touched = IS.fromList [v | Undo _ (Just v) _ _ <- take (max 0 (current - start)) entries]
   fmap concat $ mapM (\v -> do
     Variable value _ _ <- readVariable ms v
     pure (maybe [] (\t -> [(v, t)]) value)) (IS.toAscList touched)
@@ -143,15 +143,21 @@ watchedSince ms (Mark start) = do
   current <- readIORef (depth ms)
   entries <- readIORef (trail ms)
   now <- watched ms
-  let original = foldl' (\acc (Undo _ _ old) -> maybe acc Just old) Nothing
+  let original = foldl' (\acc (Undo _ _ old _) -> maybe acc Just old) Nothing
         (take (max 0 (current-start)) entries)
   pure (maybe IS.empty (IS.difference now) original)
+
+narrowedSince :: MutableStore -> Mark -> IO IntSet
+narrowedSince ms (Mark start) = do
+  current <- readIORef (depth ms)
+  entries <- readIORef (trail ms)
+  pure (IS.fromList [v | Undo _ _ _ (Just v) <- take (max 0 (current - start)) entries])
 
 setWatched :: MutableStore -> IntSet -> IO ()
 setWatched ms value = do
   old <- watched ms
   unless (old == value) $ do
-    modifyIORef' (trail ms) (Undo (writeIORef (watchSet ms) old) Nothing (Just old) :)
+    modifyIORef' (trail ms) (Undo (writeIORef (watchSet ms) old) Nothing (Just old) Nothing :)
     modifyIORef' (depth ms) (+1)
     writeIORef (watchSet ms) value
 
@@ -191,9 +197,10 @@ writeVariable ms v value@(Variable s d deps) = do
   previous@(Variable oldS oldD oldDeps) <- readIORef cell
   unless (s == oldS && d == oldD && deps == oldDeps) $ do
     let substitution = s /= oldS
-    record ms (if substitution then Just v else Nothing) $ do
-      writeIORef cell previous
-      touchVariable ms v substitution
+        domainChanged = d /= oldD && case d of Just _ -> True; Nothing -> False
+    modifyIORef' (trail ms) (Undo (writeIORef cell previous >> touchVariable ms v substitution)
+      (if substitution then Just v else Nothing) Nothing (if domainChanged then Just v else Nothing) :)
+    modifyIORef' (depth ms) (+ 1)
     writeIORef cell value
     touchVariable ms v substitution
 
@@ -281,7 +288,7 @@ freeze ms = do
   size <- constraintCount ms
   residualState <- readIORef (residuals ms)
   let residualList = case residualState of Original xs -> xs; Derived -> map snd (IM.toDescList cmap)
-      result = Store substitution domains residualList watchedIds cmap dependencies queued dirtyIds next size IS.empty []
+      result = Store substitution domains residualList watchedIds cmap dependencies queued dirtyIds next size IS.empty [] IS.empty
   writeIORef (cachedStore ms) result
   writeIORef (changedVars ms) IS.empty
   writeIORef (changedConstraints ms) IS.empty

@@ -1,0 +1,80 @@
+# Circuit equivalence with std/clpb:
+# Compares a 4-bit ripple-carry adder against a 4-bit carry-select adder
+# for all 2^9 = 512 input combinations via clpb.taut, and finds an explicit
+# counterexample when a gate in the carry-select adder is faulty.
+#
+# Run: infera query examples/circuit_equiv.infera
+
+<- import "std/clpb".
+<- notable.
+
+full_adder : partial.
+ripple4 : partial.
+ripple2 : partial.
+mux : partial.
+carry_select4 : partial.
+faulty_carry_select4 : partial.
+adders_equivalent : partial.
+faulty_counterexample : partial.
+
+# Full adder: (A, B, Cin) -> (Sum, Cout)
+full_adder A B Cin Sum Cout <-
+  clpb.sat (iff (xor (xor A B) Cin) Sum),
+  clpb.sat (iff (or (and A B) (and Cin (xor A B))) Cout).
+
+# 4-bit ripple-carry adder.
+ripple4 [A0, A1, A2, A3] [B0, B1, B2, B3] Cin [S0, S1, S2, S3] Cout <-
+  full_adder A0 B0 Cin S0 C1,
+  full_adder A1 B1 C1 S1 C2,
+  full_adder A2 B2 C2 S2 C3,
+  full_adder A3 B3 C3 S3 Cout.
+
+# 2-bit ripple block used by the carry-select adder.
+ripple2 [A0, A1] [B0, B1] Cin [S0, S1] Cout <-
+  full_adder A0 B0 Cin S0 C1,
+  full_adder A1 B1 C1 S1 Cout.
+
+# 2:1 mux: Out = Sel ? Hi : Lo
+mux Sel Lo Hi Out <-
+  clpb.sat (iff (ite Sel Hi Lo) Out).
+
+# 4-bit carry-select adder: computes upper 2 bits in parallel for carry 0 and 1.
+carry_select4 [A0, A1, A2, A3] [B0, B1, B2, B3] Cin [S0, S1, S2, S3] Cout <-
+  ripple2 [A0, A1] [B0, B1] Cin [S0, S1] Cmid,
+  ripple2 [A2, A3] [B2, B3] 0 [S2_0, S3_0] C_0,
+  ripple2 [A2, A3] [B2, B3] 1 [S2_1, S3_1] C_1,
+  mux Cmid S2_0 S2_1 S2,
+  mux Cmid S3_0 S3_1 S3,
+  mux Cmid C_0 C_1 Cout.
+
+# Faulty carry-select adder: upper mux swaps carry-0 and carry-1 for bit 3.
+faulty_carry_select4 [A0, A1, A2, A3] [B0, B1, B2, B3] Cin [S0, S1, S2, S3] Cout <-
+  ripple2 [A0, A1] [B0, B1] Cin [S0, S1] Cmid,
+  ripple2 [A2, A3] [B2, B3] 0 [S2_0, S3_0] C_0,
+  ripple2 [A2, A3] [B2, B3] 1 [S2_1, S3_1] C_1,
+  mux Cmid S2_0 S2_1 S2,
+  mux Cmid S3_1 S3_0 S3,
+  mux Cmid C_0 C_1 Cout.
+
+all_equal [S0, S1, S2, S3, C] [T0, T1, T2, T3, D]
+  (all [iff S0 T0, iff S1 T1, iff S2 T2, iff S3 T3, iff C D]).
+
+adders_equivalent T <-
+  As = [_, _, _, _], Bs = [_, _, _, _],
+  ripple4 As Bs Cin [R0, R1, R2, R3] RC,
+  carry_select4 As Bs Cin [C0, C1, C2, C3] CC,
+  all_equal [R0, R1, R2, R3, RC] [C0, C1, C2, C3, CC] Eq,
+  clpb.taut Eq T.
+
+faulty_counterexample As Bs Cin ROut FOut <-
+  As = [A0, A1, A2, A3], Bs = [B0, B1, B2, B3],
+  ripple4 As Bs Cin [R0, R1, R2, R3] RC,
+  faulty_carry_select4 As Bs Cin [F0, F1, F2, F3] FC,
+  ROut = [R0, R1, R2, R3, RC],
+  FOut = [F0, F1, F2, F3, FC],
+  all_equal ROut FOut Eq,
+  clpb.sat (not Eq),
+  once (clpb.bool_label [A0, A1, A2, A3, B0, B1, B2, B3, Cin]).
+
+> adders_equivalent T?
+> faulty_counterexample As Bs Cin ROut FOut?

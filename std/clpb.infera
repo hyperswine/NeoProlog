@@ -1,0 +1,461 @@
+# Boolean constraints over 0/1 variables backed by reduced ordered BDDs.
+#
+#   sat F          constrain Boolean formula F to be true
+#   taut F T       T = 1 if F follows, T = 0 if not F follows; fails otherwise
+#   sat_count F N  number of satisfying assignments to variables in F
+#   bool_label Vs  enumerate 0/1 values for Vs
+
+<- import "std/bdd".
+<- import "std/assoc".
+<- notable.
+
+sat : partial.
+taut : partial.
+sat_count : partial.
+bool_label : partial.
+clpb.attr_unify_hook : partial.
+clpb.attribute_goals : partial.
+std_clpb_collect_vars : partial.
+std_clpb_collect_list : partial.
+std_clpb_groups_of : partial.
+std_clpb_import_groups : partial.
+std_clpb_reimport : partial.
+std_clpb_reimport_node : partial.
+std_clpb_compile : partial.
+std_clpb_compile_list : partial.
+std_clpb_card_rows : partial.
+std_clpb_card_step : partial.
+std_clpb_card_pick : partial.
+std_clpb_restrict : partial.
+std_clpb_restrict_node : partial.
+std_clpb_exists : partial.
+std_clpb_exists_many : partial.
+std_clpb_propagate : partial.
+std_clpb_find_forced : partial.
+std_clpb_find_equiv : partial.
+std_clpb_find_equiv_inner : partial.
+std_clpb_can_be : partial.
+std_clpb_can_be_node : partial.
+std_clpb_can_differ : partial.
+std_clpb_diff_i : partial.
+std_clpb_del_all : partial.
+std_clpb_put_all : partial.
+std_clpb_apply_forced : partial.
+std_clpb_apply_equiv : partial.
+std_clpb_to_formula : partial.
+
+# ─── PUBLIC INTERFACE ───────────────────────────────────────────────────────
+
+sat F <-
+  std_clpb_collect_vars F [] FVars,
+  std_clpb_expand_keep_order FVars AllVars Groups,
+  std_clpb_load_groups Groups AllVars M1 BCur,
+  std_clpb_compile F AllVars M1 M2 BF,
+  bdd.bdd_ite BCur BF 0 M2 M3 BNew,
+  BNew != 0,
+  std_clpb_install AllVars BNew M3.
+
+taut F T <-
+  std_clpb_collect_vars F [] FVars,
+  std_clpb_expand_keep_order FVars AllVars Groups,
+  std_clpb_load_groups Groups AllVars M1 BCur,
+  std_clpb_compile F AllVars M1 M2 BF,
+  bdd.bdd_ite BF 0 1 M2 M3 NBF,
+  bdd.bdd_ite BCur NBF 0 M3 M4 CheckT,
+  (CheckT = 0 -> T = 1
+  ; bdd.bdd_ite BCur BF 0 M4 _ CheckF,
+    CheckF = 0, T = 0).
+
+sat_count F N <-
+  std_clpb_collect_vars F [] FVars,
+  std_clpb_expand_vars FVars AllVars Groups,
+  bdd.bdd_new M0,
+  std_clpb_import_groups Groups AllVars 1 M0 M1 BCur,
+  std_clpb_compile F AllVars M1 M2 BF,
+  bdd.bdd_ite BCur BF 0 M2 M3 BComb,
+  std_clpb_length FVars NF,
+  std_clpb_length AllVars NAll,
+  std_clpb_exists_from NF NAll BComb M3 M4 BProj,
+  bdd.bdd_count NF BProj M4 N.
+
+bool_label [].
+bool_label [V | Vs] <-
+  (V = 0 ; V = 1),
+  bool_label Vs.
+
+# ─── ATTRIBUTE HOOKS ────────────────────────────────────────────────────────
+
+clpb.attr_unify_hook (clpb_grp Vars B M) Val <-
+  (var Val -> true ; Val == 0 -> true ; Val == 1 -> true ; fail),
+  std_clpb_unbound_vars Vars UV0,
+  (var Val -> std_clpb_add_var Val UV0 UV1 ; UV1 = UV0),
+  std_clpb_expand_vars UV1 AllVars OtherGroups,
+  bdd.bdd_new M0,
+  std_clpb_reimport Vars B M AllVars M0 M1 BSelf,
+  std_clpb_import_groups OtherGroups AllVars BSelf M1 M2 BNew,
+  BNew != 0,
+  std_clpb_install AllVars BNew M2.
+
+clpb.attribute_goals V ->
+  { get_attr V clpb (clpb_grp [V0 | Rest] B M), V == V0,
+    std_clpb_goal_for [V0 | Rest] B M Goal },
+  [Goal].
+clpb.attribute_goals _ -> [].
+
+std_clpb_goal_for [V] 1 _ (sat (or V (not V))).
+std_clpb_goal_for Vars B M (sat Formula) <-
+  B != 1,
+  std_clpb_to_formula B M Vars Formula.
+
+# ─── VARIABLE & GROUP COLLECTION ────────────────────────────────────────────
+
+std_clpb_has_var V [W | Ws] <- (V == W -> true ; std_clpb_has_var V Ws).
+
+std_clpb_add_var V Acc Out <-
+  (std_clpb_has_var V Acc -> Out = Acc ; std_clpb_append Acc [V] Out).
+
+std_clpb_append [] Ys Ys.
+std_clpb_append [X | Xs] Ys [X | Zs] <- std_clpb_append Xs Ys Zs.
+
+std_clpb_length [] 0.
+std_clpb_length [_ | T] N <- std_clpb_length T N1, N is N1 + 1.
+
+std_clpb_collect_vars F Acc Out <-
+  (var F -> std_clpb_add_var F Acc Out
+  ; F = 0 -> Out = Acc
+  ; F = 1 -> Out = Acc
+  ; F = false -> Out = Acc
+  ; F = true -> Out = Acc
+  ; F = (var V) -> std_clpb_collect_vars V Acc Out
+  ; F = (not A) -> std_clpb_collect_vars A Acc Out
+  ; F = (and A B) -> std_clpb_collect_vars A Acc A1, std_clpb_collect_vars B A1 Out
+  ; F = (or A B) -> std_clpb_collect_vars A Acc A1, std_clpb_collect_vars B A1 Out
+  ; F = (xor A B) -> std_clpb_collect_vars A Acc A1, std_clpb_collect_vars B A1 Out
+  ; F = (iff A B) -> std_clpb_collect_vars A Acc A1, std_clpb_collect_vars B A1 Out
+  ; F = (implies A B) -> std_clpb_collect_vars A Acc A1, std_clpb_collect_vars B A1 Out
+  ; F = (ite A B C) ->
+      std_clpb_collect_vars A Acc A1,
+      std_clpb_collect_vars B A1 A2,
+      std_clpb_collect_vars C A2 Out
+  ; F = (all Fs) -> std_clpb_collect_list Fs Acc Out
+  ; F = (any Fs) -> std_clpb_collect_list Fs Acc Out
+  ; F = (card _ Fs) -> std_clpb_collect_list Fs Acc Out
+  ; fail).
+
+std_clpb_collect_list [] Acc Acc.
+std_clpb_collect_list [F | Fs] Acc Out <-
+  std_clpb_collect_vars F Acc A1,
+  std_clpb_collect_list Fs A1 Out.
+
+std_clpb_unbound_vars Vs Out <- std_clpb_add_vars Vs [] Out.
+
+std_clpb_expand_vars SeedVars AllVars Groups <-
+  std_clpb_groups_of SeedVars [] Groups SeedVars AllVars.
+
+# Keep the first existing group's variable order intact so its BDD can be reused
+# directly without reordering.
+std_clpb_expand_keep_order SeedVars AllVars Groups <-
+  std_clpb_groups_of SeedVars [] GroupsRev [] GroupVars,
+  std_clpb_reverse GroupsRev [] Groups,
+  std_clpb_add_vars SeedVars GroupVars AllVars.
+
+std_clpb_reverse [] Acc Acc.
+std_clpb_reverse [X | Xs] Acc Out <- std_clpb_reverse Xs [X | Acc] Out.
+
+std_clpb_load_groups [] _ M 1 <- bdd.bdd_new M.
+std_clpb_load_groups [clpb_grp GVars GB GM | Rest] AllVars M B <-
+  (std_clpb_prefix_same GVars AllVars ->
+    std_clpb_import_groups Rest AllVars GB GM M B
+  ; bdd.bdd_new M0,
+    std_clpb_import_groups [clpb_grp GVars GB GM | Rest] AllVars 1 M0 M B).
+
+std_clpb_prefix_same [] _.
+std_clpb_prefix_same [V | Vs] [W | Ws] <-
+  var V, V == W,
+  std_clpb_prefix_same Vs Ws.
+
+std_clpb_groups_of [] Gs Gs Vs Vs.
+std_clpb_groups_of [V | Rest] Gs0 Gs Vs0 Vs <-
+  (var V, get_attr V clpb G ->
+    G = (clpb_grp GVars _ _),
+    (std_clpb_has_group GVars Gs0 -> Gs1 = Gs0, Vs1 = Vs0
+    ; Gs1 = [G | Gs0], std_clpb_add_vars GVars Vs0 Vs1)
+  ; Gs1 = Gs0, Vs1 = Vs0),
+  std_clpb_groups_of Rest Gs1 Gs Vs1 Vs.
+
+std_clpb_has_group [V | _] [clpb_grp GVars _ _ | _] <- std_clpb_has_var V GVars.
+std_clpb_has_group Vs [_ | Gs] <- std_clpb_has_group Vs Gs.
+
+std_clpb_add_vars [] Acc Acc.
+std_clpb_add_vars [V | Vs] Acc Out <-
+  (var V -> std_clpb_add_var V Acc A1 ; A1 = Acc),
+  std_clpb_add_vars Vs A1 Out.
+
+# ─── FORMULA & GROUP COMPILATION ────────────────────────────────────────────
+
+std_clpb_var_index V [W | Ws] I Out <-
+  (V == W -> Out = I ; I1 is I + 1, std_clpb_var_index V Ws I1 Out).
+
+std_clpb_nth 0 [X | _] X.
+std_clpb_nth I [_ | Xs] X <- I > 0, I1 is I - 1, std_clpb_nth I1 Xs X.
+
+std_clpb_import_groups [] _ Acc M M Acc.
+std_clpb_import_groups [clpb_grp GVars GB GM | Gs] AllVars Acc M0 M Out <-
+  std_clpb_reimport GVars GB GM AllVars M0 M1 B1,
+  bdd.bdd_ite Acc B1 0 M1 M2 Acc1,
+  std_clpb_import_groups Gs AllVars Acc1 M2 M Out.
+
+std_clpb_reimport _ 0 _ _ M M 0.
+std_clpb_reimport _ 1 _ _ M M 1.
+std_clpb_reimport GVars B GM AllVars M0 M Out <-
+  B > 1,
+  assoc.empty_assoc Memo0,
+  std_clpb_reimport_node B GM GVars AllVars Memo0 _ M0 M Out.
+
+std_clpb_reimport_node 0 _ _ _ Memo Memo M M 0.
+std_clpb_reimport_node 1 _ _ _ Memo Memo M M 1.
+std_clpb_reimport_node I GM GVars AllVars Memo0 Memo M0 M Out <-
+  I > 1,
+  (assoc.get_assoc I Memo0 R0 -> Out = R0, Memo = Memo0, M = M0
+  ; bdd.std_bdd_node GM I VIdx L H,
+    std_clpb_reimport_node L GM GVars AllVars Memo0 Memo1 M0 M1 RL,
+    std_clpb_reimport_node H GM GVars AllVars Memo1 Memo2 M1 M2 RH,
+    std_clpb_nth VIdx GVars VarTerm,
+    (var VarTerm ->
+        std_clpb_var_index VarTerm AllVars 0 NewIdx,
+        bdd.std_bdd_mk NewIdx 0 1 M2 M3 BV,
+        bdd.bdd_ite BV RH RL M3 M Out
+    ; VarTerm == 0 -> Out = RL, M = M2
+    ; VarTerm == 1 -> Out = RH, M = M2
+    ; fail),
+    assoc.put_assoc I Memo2 Out Memo).
+
+std_clpb_compile F AllVars M0 M B <-
+  (var F -> std_clpb_var_index F AllVars 0 Idx, bdd.std_bdd_mk Idx 0 1 M0 M B
+  ; F = 0 -> B = 0, M = M0
+  ; F = 1 -> B = 1, M = M0
+  ; F = false -> B = 0, M = M0
+  ; F = true -> B = 1, M = M0
+  ; F = (var V) -> std_clpb_compile V AllVars M0 M B
+  ; F = (not A) -> std_clpb_compile A AllVars M0 M1 BA, bdd.bdd_ite BA 0 1 M1 M B
+  ; F = (and A B0) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      bdd.bdd_ite BA BB 0 M2 M B
+  ; F = (or A B0) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      bdd.bdd_ite BA 1 BB M2 M B
+  ; F = (xor A B0) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      bdd.bdd_ite BB 0 1 M2 M3 NB,
+      bdd.bdd_ite BA NB BB M3 M B
+  ; F = (iff A B0) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      bdd.bdd_ite BB 0 1 M2 M3 NB,
+      bdd.bdd_ite BA BB NB M3 M B
+  ; F = (implies A B0) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      bdd.bdd_ite BA BB 1 M2 M B
+  ; F = (ite A B0 C) ->
+      std_clpb_compile A AllVars M0 M1 BA,
+      std_clpb_compile B0 AllVars M1 M2 BB,
+      std_clpb_compile C AllVars M2 M3 BC,
+      bdd.bdd_ite BA BB BC M3 M B
+  ; F = (all Fs) -> std_clpb_compile_all Fs AllVars 1 M0 M B
+  ; F = (any Fs) -> std_clpb_compile_any Fs AllVars 0 M0 M B
+  ; F = (card Ks Fs) ->
+      std_clpb_compile_list Fs AllVars M0 M1 Bs,
+      std_clpb_card_rows Bs [1] M1 M2 Rows,
+      std_clpb_card_pick 0 Rows Ks 0 M2 M B
+  ; fail).
+
+std_clpb_compile_all [] _ Acc M M Acc.
+std_clpb_compile_all [F | Fs] AllVars Acc M0 M Out <-
+  std_clpb_compile F AllVars M0 M1 BF,
+  bdd.bdd_ite Acc BF 0 M1 M2 Acc1,
+  std_clpb_compile_all Fs AllVars Acc1 M2 M Out.
+
+std_clpb_compile_any [] _ Acc M M Acc.
+std_clpb_compile_any [F | Fs] AllVars Acc M0 M Out <-
+  std_clpb_compile F AllVars M0 M1 BF,
+  bdd.bdd_ite Acc 1 BF M1 M2 Acc1,
+  std_clpb_compile_any Fs AllVars Acc1 M2 M Out.
+
+std_clpb_compile_list [] _ M M [].
+std_clpb_compile_list [F | Fs] AllVars M0 M [B | Bs] <-
+  std_clpb_compile F AllVars M0 M1 B,
+  std_clpb_compile_list Fs AllVars M1 M Bs.
+
+std_clpb_card_rows [] Rows M M Rows.
+std_clpb_card_rows [B | Bs] Rows0 M0 M Rows <-
+  std_clpb_card_step B 0 Rows0 M0 M1 Rows1,
+  std_clpb_card_rows Bs Rows1 M1 M Rows.
+
+std_clpb_card_step B Prev [] M0 M [Last] <- bdd.bdd_ite B Prev 0 M0 M Last.
+std_clpb_card_step B Prev [Cur | Rest] M0 M [Next | More] <-
+  bdd.bdd_ite B Prev Cur M0 M1 Next,
+  std_clpb_card_step B Cur Rest M1 M More.
+
+std_clpb_card_pick _ [] _ Acc M M Acc.
+std_clpb_card_pick I [B | Bs] Ks Acc M0 M R <-
+  I1 is I + 1,
+  (member I Ks -> bdd.bdd_ite Acc 1 B M0 M1 Acc1 ; Acc1 = Acc, M1 = M0),
+  std_clpb_card_pick I1 Bs Ks Acc1 M1 M R.
+
+# ─── RESTRICTION, QUANTIFICATION & PROPAGATION ──────────────────────────────
+
+std_clpb_restrict B VIdx Val M0 M Out <-
+  assoc.empty_assoc Memo0,
+  std_clpb_restrict_node B VIdx Val Memo0 _ M0 M Out.
+
+std_clpb_restrict_node 0 _ _ Memo Memo M M 0.
+std_clpb_restrict_node 1 _ _ Memo Memo M M 1.
+std_clpb_restrict_node I VIdx Val Memo0 Memo M0 M Out <-
+  I > 1,
+  (assoc.get_assoc I Memo0 R0 -> Out = R0, Memo = Memo0, M = M0
+  ; bdd.std_bdd_node M0 I W L H,
+    (W > VIdx -> Out = I, Memo = Memo0, M = M0
+    ; W = VIdx ->
+        (Val = 0 -> Out = L ; Out = H),
+        assoc.put_assoc I Memo0 Out Memo, M = M0
+    ; std_clpb_restrict_node L VIdx Val Memo0 Memo1 M0 M1 RL,
+      std_clpb_restrict_node H VIdx Val Memo1 Memo2 M1 M2 RH,
+      bdd.std_bdd_mk W RL RH M2 M Out,
+      assoc.put_assoc I Memo2 Out Memo)).
+
+std_clpb_exists VIdx B M0 M Out <-
+  std_clpb_restrict B VIdx 0 M0 M1 B0,
+  std_clpb_restrict B VIdx 1 M1 M2 B1,
+  bdd.bdd_ite B0 1 B1 M2 M Out.
+
+std_clpb_exists_from I N B M M B <- I >= N.
+std_clpb_exists_from I N B M0 M Out <-
+  I < N,
+  std_clpb_exists I B M0 M1 B1,
+  I1 is I + 1,
+  std_clpb_exists_from I1 N B1 M1 M Out.
+
+# Propagate forced variables (0/1) and equal variable pairs, then install
+# the canonical group attribute on every remaining unbound variable.
+std_clpb_install AllVars B M <-
+  std_clpb_del_all AllVars,
+  std_clpb_find_forced 0 AllVars B M Forced,
+  std_clpb_apply_forced Forced,
+  std_clpb_find_equiv 0 AllVars B M Equivs,
+  std_clpb_apply_equiv Equivs,
+  std_clpb_unbound_vars AllVars RemVars,
+  (RemVars = [] -> true
+  ; (Forced = [], Equivs = [] ->
+      std_clpb_put_all RemVars (clpb_grp RemVars B M)
+    ; bdd.bdd_new FreshM0,
+      std_clpb_reimport AllVars B M RemVars FreshM0 FreshM1 BRem,
+      BRem != 0,
+      std_clpb_put_all RemVars (clpb_grp RemVars BRem FreshM1))).
+
+# Zero-allocation reachability check: can variable VIdx take value Val in B?
+std_clpb_can_be B VIdx Val M <-
+  assoc.empty_assoc Seen0,
+  std_clpb_can_be_node B VIdx Val M Seen0 _ 1.
+
+std_clpb_can_be_node 0 _ _ _ Seen Seen 0.
+std_clpb_can_be_node 1 _ _ _ Seen Seen 1.
+std_clpb_can_be_node I VIdx Val M Seen0 Seen Res <-
+  I > 1,
+  (assoc.get_assoc I Seen0 R0 -> Res = R0, Seen = Seen0
+  ; bdd.std_bdd_node M I W L H,
+    (W > VIdx -> Res = 1, Seen = Seen0
+    ; W = VIdx ->
+        (Val = 0 -> (L != 0 -> Res = 1 ; Res = 0)
+        ; (H != 0 -> Res = 1 ; Res = 0)),
+        assoc.put_assoc I Seen0 Res Seen
+    ; std_clpb_can_be_node L VIdx Val M Seen0 Seen1 RL,
+      (RL = 1 -> Res = 1, assoc.put_assoc I Seen1 1 Seen
+      ; std_clpb_can_be_node H VIdx Val M Seen1 Seen2 RH,
+        Res = RH,
+        assoc.put_assoc I Seen2 Res Seen))).
+
+std_clpb_find_forced _ [] _ _ [].
+std_clpb_find_forced I [V | Vs] B M Forced <-
+  (not (std_clpb_can_be B I 1 M) -> Forced = [bind V 0 | Rest]
+  ; not (std_clpb_can_be B I 0 M) -> Forced = [bind V 1 | Rest]
+  ; Forced = Rest),
+  I1 is I + 1,
+  std_clpb_find_forced I1 Vs B M Rest.
+
+std_clpb_apply_forced [].
+std_clpb_apply_forced [bind V Val | Rest] <- V = Val, std_clpb_apply_forced Rest.
+
+# Zero-allocation check: can Vi (idx I) and Vj (idx J, I < J) take different values in B?
+std_clpb_can_differ B I J M <-
+  assoc.empty_assoc Seen0,
+  std_clpb_diff_i B I J M Seen0 _ 1.
+
+std_clpb_diff_i 0 _ _ _ Seen Seen 0.
+std_clpb_diff_i 1 _ _ _ Seen Seen 1.
+std_clpb_diff_i Node I J M Seen0 Seen Res <-
+  Node > 1,
+  (assoc.get_assoc Node Seen0 R0 -> Res = R0, Seen = Seen0
+  ; bdd.std_bdd_node M Node W L H,
+    (W > I -> Res = 1, Seen = Seen0
+    ; W = I ->
+        (std_clpb_can_be L J 1 M -> Res = 1
+        ; std_clpb_can_be H J 0 M -> Res = 1
+        ; Res = 0),
+        assoc.put_assoc Node Seen0 Res Seen
+    ; std_clpb_diff_i L I J M Seen0 Seen1 RL,
+      (RL = 1 -> Res = 1, assoc.put_assoc Node Seen1 1 Seen
+      ; std_clpb_diff_i H I J M Seen1 Seen2 RH,
+        Res = RH,
+        assoc.put_assoc Node Seen2 Res Seen))).
+
+std_clpb_find_equiv _ [] _ _ [].
+std_clpb_find_equiv I [V | Vs] B M Equivs <-
+  I1 is I + 1,
+  (var V ->
+    std_clpb_find_equiv_inner I V I1 Vs B M Here,
+    std_clpb_find_equiv I1 Vs B M More,
+    std_clpb_append Here More Equivs
+  ; std_clpb_find_equiv I1 Vs B M Equivs).
+
+std_clpb_find_equiv_inner _ _ _ [] _ _ [].
+std_clpb_find_equiv_inner I Vi J [Vj | Vs] B M Out <-
+  J1 is J + 1,
+  (var Vj, not (std_clpb_can_differ B I J M) ->
+    Out = [eq Vi Vj | Rest]
+  ; Out = Rest),
+  std_clpb_find_equiv_inner I Vi J1 Vs B M Rest.
+
+std_clpb_apply_equiv [].
+std_clpb_apply_equiv [eq A B | Rest] <- A = B, std_clpb_apply_equiv Rest.
+
+std_clpb_del_all [].
+std_clpb_del_all [V | Vs] <-
+  (var V -> del_attr V clpb ; true),
+  std_clpb_del_all Vs.
+
+std_clpb_put_all [] _.
+std_clpb_put_all [V | Vs] G <-
+  (var V -> put_attr V clpb G ; true),
+  std_clpb_put_all Vs G.
+
+# ─── RESIDUAL DISPLAY ───────────────────────────────────────────────────────
+
+std_clpb_to_formula 0 _ _ 0.
+std_clpb_to_formula 1 _ _ 1.
+std_clpb_to_formula I M Vars Formula <-
+  I > 1,
+  bdd.std_bdd_node M I VIdx L H,
+  std_clpb_nth VIdx Vars V,
+  (L = 0, H = 1 -> Formula = V
+  ; L = 1, H = 0 -> Formula = (not V)
+  ; L = 0 -> std_clpb_to_formula H M Vars FH, Formula = (and V FH)
+  ; H = 0 -> std_clpb_to_formula L M Vars FL, Formula = (and (not V) FL)
+  ; H = 1 -> std_clpb_to_formula L M Vars FL, Formula = (or V FL)
+  ; L = 1 -> std_clpb_to_formula H M Vars FH, Formula = (or (not V) FH)
+  ; std_clpb_to_formula L M Vars FL,
+    std_clpb_to_formula H M Vars FH,
+    Formula = (ite V FH FL)).

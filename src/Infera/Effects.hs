@@ -43,7 +43,7 @@ effectViolations p = concat
       ++ [(predKey pred,"world values must form one linear chain") | io pred, not (linear cl)]
     contains t = effect t || case t of Compound _ xs -> any contains xs; _ -> False
     forbidden t = case t of
-      Compound f xs | f `elem` ["findall","bagof","setof","not","forall","minimize"] -> any contains xs
+      Compound f xs | f `elem` ["findall","bagof","setof","not","forall","minimize","delimited.reset","delimited.shift","delimited.run","reset","shift"] -> any contains xs
       Compound _ xs -> any forbidden xs
       _ -> False
     -- The DCG translator guarantees this for ordinary grammar syntax. Check

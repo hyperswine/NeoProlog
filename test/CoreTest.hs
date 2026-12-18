@@ -44,9 +44,8 @@ prop_parity file = withTests 1 . property $ do
         -- Collect at nearly every call: relocation must be invisible.
         observe query (Core.solveQueryWith 1 program query) === expected
 
--- | Dynamic predicates, constraints and delayed disequality run on the core
--- itself. A goal on attributes built at run time is the one thing that moves
--- to the reference engine, which continues the same stream.
+-- | Dynamic predicates, constraints, delayed disequality, and attributed
+-- variables (including dynamic calls) all run natively on the core engine.
 prop_fallback :: Property
 prop_fallback = withTests 1 . property $ do
   let source = unlines ["<- notable.", "p : dynamic.", "q X <- X = 1."]
@@ -65,8 +64,8 @@ prop_fallback = withTests 1 . property $ do
     ["<- notable.", "q 1.", "q X <- str_atom \"put_attr\" Put, call Put A m 7, str_atom \"get_attr\" Get, call Get A m X."]))
   query'' <- either (\e -> annotate e >> failure) pure (parseQuery "q X?")
   Core.coreSupports attributed query'' === Nothing
-  moved <- evalIO (Core.coreOutcome attributed query'')
-  either (const (pure ())) (const failure) moved
+  coreRes <- evalIO (Core.coreOutcome attributed query'')
+  coreRes === Right 2
   observe query'' (Core.solveQuery attributed query'') === observe query'' (Reference.solveQuery attributed query'')
 
 -- The expected sum is independent of both evaluators, and collection is exercised.
@@ -109,9 +108,48 @@ prop_collection_workspace = withTests 1 . property $ do
   outcome <- evalIO (Core.coreOutcome program query)
   outcome === Right 1
 
+-- | Stage 4 & Stage 5: Core attributed variables (including under forced GC),
+-- copy_term vs copy_term_nat, residual goals, and unified CLP(Z) read-only
+-- clpz attribute + coalesced domain_hook.
+prop_attributes_core_gc_and_stage5 :: Property
+prop_attributes_core_gc_and_stage5 = withTests 1 . property $ do
+  let source = unlines
+        [ "<- notable.",
+          "m.attr_unify_hook Expected Val <- var Val, put_attr Val m Expected.",
+          "m.attr_unify_hook Expected Val <- nonvar Val, Expected = Val.",
+          "m.attribute_goals V [tagged V X | T] T <- get_attr V m X.",
+          "m.domain_hook (tag _) V <- get_attr V clpz (range Lo Hi), Lo >= 3, put_attr V m (seen Lo Hi).",
+          "t_hook R <- put_attr X m 42, (X = 41 ; X = 42), R = X.",
+          "t_merge R <- put_attr X m 7, Y = X, R = Y, get_attr R m 7.",
+          "t_copy A B <- put_attr X m 9, copy_term X Y, copy_term_nat X Z, (get_attr Y m A ; A = none), (get_attr Z m B ; B = none).",
+          "t_resid X <- put_attr X m 5.",
+          "t_clpz_get D <- X in 1 .. 5, get_attr X clpz D.",
+          "t_clpz_goals G <- X in 2 .. 7, clpz.attribute_goals X G [].",
+          "t_domain_hook A <- X in 1 .. 10, put_attr X m (tag init), X #>= 4, get_attr X m A.",
+          "t_put_clpz <- put_attr X clpz foo.",
+          "t_del_clpz <- del_attr X clpz."
+        ]
+  program <- either (\e -> annotate e >> failure) pure (loadProgramText source)
+  forM_
+    [ "t_hook R?",
+      "t_merge R?",
+      "t_copy A B?",
+      "t_resid X?",
+      "t_clpz_get D?",
+      "t_clpz_goals G?",
+      "t_domain_hook A?",
+      "t_put_clpz?",
+      "t_del_clpz?"
+    ] $ \qtext -> do
+      query <- either (\e -> annotate e >> failure) pure (parseQuery qtext)
+      let expected = observe query (Reference.solveQuery program query)
+      observe query (Core.solveQuery program query) === expected
+      observe query (Core.solveQueryWith 1 program query) === expected
+
 coreGroup :: Group
 coreGroup = Group "core engine"
   ([(fromString ("parity_" ++ file), prop_parity file) | file <- parityFiles]
     ++ [("fallback", prop_fallback), ("large_declared_tail", prop_large_declared_tail),
         ("trail_fills_under_kernels", prop_trail_fills_under_kernels),
-        ("collection_workspace", prop_collection_workspace)])
+        ("collection_workspace", prop_collection_workspace),
+        ("attributes_core_gc_and_stage5", prop_attributes_core_gc_and_stage5)])
