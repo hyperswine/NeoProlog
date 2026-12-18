@@ -24,12 +24,9 @@ import Infera.Program (Program)
 import Infera.Syntax (Query)
 import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 
--- | Solve a query. Programs that need attributed variables or the
--- well-founded semantics run on the reference engine. A goal on attributes
--- that only a running program builds is found during the run: the rest of
--- the stream then comes from the reference engine, without the items already
--- produced. Solving is a function of program and query, so both agree on
--- that prefix.
+-- | Core handles attributed variables. Well-founded programs start on
+-- the reference engine. If Core abandons a running query, resume the
+-- reference stream after the answers already delivered.
 solveQuery :: Program -> Query -> Search
 solveQuery = solveWith runCore
 
@@ -56,7 +53,7 @@ solveWith start program query = unsafePerformIO $ do
 -- half comes from its loaded image, so this compiles only the query's goals
 -- and starts no machine.
 coreSupports :: Program -> Query -> Maybe String
-coreSupports program query | needsReference program (queryGoals query) = Just "attributed variables use the interpreter"
+coreSupports program query | needsReference program (queryGoals query) = Just "well-founded semantics require the reference engine"
 coreSupports program query = unsafePerformIO $ do
   scope <- programScope program
   compiled <- compileProgram scope query
@@ -68,7 +65,7 @@ coreSupports program query = unsafePerformIO $ do
 -- | Run a query to completion on the core alone: the item count, or the
 -- reason the run was abandoned.
 coreOutcome :: Program -> Query -> IO (Either String Int)
-coreOutcome program query | needsReference program (queryGoals query) = pure (Left "attributed variables use the interpreter")
+coreOutcome program query | needsReference program (queryGoals query) = pure (Left "well-founded semantics require the reference engine")
 coreOutcome program query = do
   (_, first) <- runCore program query
   let go count next = do

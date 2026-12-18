@@ -1117,6 +1117,45 @@ prop_bdd_queens_and_probabilistic = unit $ do
 -- Step 7: std/clpb, std/clpq, and std/delimited
 -- ---------------------------------------------------------------------------
 
+prop_constraint_regressions :: Property
+prop_constraint_regressions = unit $ do
+  let src = unlines
+        [ "<- import \"std/clpq\".",
+          "<- import \"std/clpb\".",
+          "face : unsafe.", "excluded : unsafe.",
+          "face M <- clpq.lin (X >= 0), clpq.lin (Y >= 0), clpq.lin (X + Y >= 1), clpq.lin (X != 0), clpq.lin_min (X + Y) M, X = 1, Y = 0.",
+          "excluded M <- clpq.lin (X + Y >= 1), clpq.lin (X + Y != 1), clpq.lin_min (X + Y) M."
+        ]
+  (prog, _) <- evalIO (loadSource src) >>= evalEither
+  let solve text = do
+        annotate text
+        q <- evalEither (parseQuery text)
+        let summary = solveAll prog q
+        summaryErrors summary === []
+        summaryExhausted summary === False
+        pure (summaryAnswers summary)
+      answers text = map showAnswer <$> solve text
+  -- Removing one point from the optimal face can leave a valid optimum.
+  answers "face M?" >>= (=== ["M = 1"])
+  answers "excluded M?" >>= (=== [])
+  answers "clpq.lin (X >= 0), clpq.lin (X != 0), clpq.lin_min X M?" >>= (=== [])
+  answers "clpq.lin (X <= 5), clpq.lin (X != 5), clpq.lin_max X M?" >>= (=== [])
+  answers "clpq.lin (X > 0), clpq.lin_min X M?" >>= (=== [])
+  answers "clpq.lin (X <= 5), clpq.lin (X != 4), clpq.lin_max X M, X = 3?" >>= (=== ["X = 3, M = 5"])
+  let ratio n d expected = do
+        rows <- solve ("clpq.rat_float (rat " ++ show (n :: Integer) ++ " " ++ show (d :: Integer) ++ ") F?")
+        map (lookup "F" . answerBindings) rows === [Just (FloatLit expected)]
+  ratio 1000000000000999999 1000000000000000001 1.000000000001
+  ratio (10^(400::Int)) (3 * 10^(400::Int)) (1/3)
+  ratio (-1) 2 (-0.5)
+  answers "clpq.rat_float (rat 1 0) F?" >>= (=== [])
+  answers "clpb.sat (or X (not X))?" >>= (=== ["clpb.sat (or X (not X))"])
+  answers "clpb.sat (or (or X (not X)) Y)?" >>=
+    (=== ["clpb.sat (and (or X (not X)) (or Y (not Y)))"])
+  answers "clpb.sat (or (and X 0) (or Y Z))?" >>=
+    (=== ["clpb.sat (and (or Y Z) (or X (not X)))"])
+  answers "clpb.sat (or (or X (not X)) Y), Y = 2?" >>= (=== [])
+
 prop_step7_clpb_clpq_delimited :: Property
 prop_step7_clpb_clpq_delimited = unit $ do
   let answersOf prog qtext = do
@@ -1181,6 +1220,7 @@ inferaGroup =
       ("attributes stage 1 and stage 2", prop_attributes_stage1_and_stage2),
       ("bdd truth table oracle", prop_bdd_truth_table_oracle),
       ("bdd queens and probabilistic", prop_bdd_queens_and_probabilistic),
+      ("constraint extrema, rounding and residuals", prop_constraint_regressions),
       ("step 7 clpb clpq delimited", prop_step7_clpb_clpq_delimited),
       ("engine cut", prop_engine_cut),
       ("engine control", prop_engine_control),

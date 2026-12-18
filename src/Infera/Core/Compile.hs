@@ -1920,7 +1920,7 @@ plainUserCall f n =
 -- arguments (and the preloaded files): run through 'GLeaf'.
 leafBuiltins :: [(String, Int)]
 leafBuiltins =
-  [ ("std_native_between",3), ("std_native_msort",2), ("std_native_sort",2), ("std_native_sort_by",4), ("std_native_bagof",3), ("std_native_setof",3), ("functor",3), ("arg",3), ("univ",2), ("copy_term",2), ("copy_term_nat",2), ("term_variables",2), ("compare",3), ("clause",2),
+  [ ("std_native_rat_float",3), ("std_native_between",3), ("std_native_msort",2), ("std_native_sort",2), ("std_native_sort_by",4), ("std_native_bagof",3), ("std_native_setof",3), ("functor",3), ("arg",3), ("univ",2), ("copy_term",2), ("copy_term_nat",2), ("term_variables",2), ("compare",3), ("clause",2),
     ("put_attr", 3), ("get_attr", 3), ("del_attr", 2), ("clpz.attribute_goals", 3),
     ("str_concat", 3), ("str_length", 2), ("str_chars", 2), ("str_atom", 2), ("str_num", 2),
     ("str_upper", 2), ("str_lower", 2), ("str_lines", 2), ("term_str", 2), ("char_code", 2),

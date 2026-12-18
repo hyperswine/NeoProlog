@@ -86,21 +86,8 @@ rat_float : unsafe.
 rat_float X F <- is_int X, !, F is X * 1.0.
 rat_float (rat N D) F <- !,
   is_int N, is_int D, D != 0,
-  scale_for_float N D N1 D1,
-  F is (N1 * 1.0) / (D1 * 1.0).
+  std_native_rat_float N D F.
 rat_float X _ <- require_int X.
-
-scale_for_float : unsafe.
-scale_for_float N D N1 D1 <-
-  AN is abs N,
-  AD is abs D,
-  (AN > 1000000000000000000, AD > 1000000000000000000 ->
-    N2 is N / 1000000,
-    D2 is D / 1000000,
-    scale_for_float N2 D2 N1 D1
-  ;
-    N1 = N, D1 = D
-  ).
 
 # ── Infinitesimal numbers ep Main Eps (representing Main + Eps * epsilon) ────
 
@@ -821,18 +808,30 @@ lin_entailed (A < B) <- !, not (lin (A >= B)).
 lin_entailed (A >= B) <- !, not (lin (A < B)).
 lin_entailed (A > B) <- !, not (lin (A <= B)).
 
+# Simplex optimizes the convex part. A disequality can remove the whole
+# optimal face, or just one vertex of it. Test the face in a private state
+# so another feasible vertex is enough and no bindings escape.
+attained_min : unsafe.
+attained_min L St R <-
+  simplex_min_lf L St (ep R (r 0 1)) Opt,
+  Opt = st _ _ _ _ _ Dis,
+  (Dis = [] -> true
+  ; lf_sub L (lf R []) Eq,
+    post_rel eq Eq Opt Face,
+    check_diseqs Face _).
+
 lin_min : unsafe.
 lin_min E V <-
   gather_state E St0,
   parse_expr E St0 L St1,
-  simplex_min_lf L St1 (ep MinR (r 0 1)) _,
+  attained_min L St1 MinR,
   r_to_val MinR V.
 
 lin_max : unsafe.
 lin_max E V <-
   gather_state E St0,
   parse_expr (0 - E) St0 L St1,
-  simplex_min_lf L St1 (ep NegMaxR (r 0 1)) _,
+  attained_min L St1 NegMaxR,
   r_neg NegMaxR MaxR,
   r_to_val MaxR V.
 

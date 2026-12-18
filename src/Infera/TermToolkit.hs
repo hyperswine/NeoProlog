@@ -2,6 +2,7 @@
 module Infera.TermToolkit (toolkit, toolkitKeys, toolkitSignatures, compareTerms) where
 
 import qualified Data.IntMap.Strict as IM
+import Data.Ratio ((%))
 import Data.List (nub, sortBy, groupBy)
 import qualified Data.Map.Strict as Map
 import Infera.Arith (compareNumeric, NumericValue (..))
@@ -12,7 +13,7 @@ import Infera.CLP
 import Infera.Unify (deepWalk)
 
 toolkitKeys :: [(String, Int)]
-toolkitKeys = [("std_native_between",3),("std_native_msort",2),("std_native_sort",2),("std_native_sort_by",4),("functor",3),("arg",3),("univ",2),("copy_term",2),
+toolkitKeys = [("std_native_rat_float",3),("std_native_between",3),("std_native_msort",2),("std_native_sort",2),("std_native_sort_by",4),("functor",3),("arg",3),("univ",2),("copy_term",2),
                ("term_variables",2),("compare",3),("clause",2)]
 
 -- | Conservative relational declarations, also shown by :sig.
@@ -104,6 +105,10 @@ toolkit program dynamic store fresh goal = case goal of
     proper t = case unfoldCons t of
       (xs,Nothing) -> Right xs
       _ -> Left (TypeError "proper list" t)
+    -- Round once, even when neither integer fits in a Double.
+    run "std_native_rat_float" [IntLit n,IntLit d,out]
+      | d == 0 = Left DivisionByZero
+      | otherwise = unifyMany fresh [(out,FloatLit (fromRational (n % d)))]
     run "std_native_msort" [xs,out] = do
       values <- proper xs
       unifyMany fresh [(out,mkList (sortBy compareTerms values) Nothing)]

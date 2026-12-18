@@ -291,17 +291,17 @@ prop_unsaved_import_locations = unit $ do
   map diagnosticSpan ds === [identifierSpan dependency "# 😀\r\n\tloop X <- X = \"😀\", " "loop"]
   diskContents === "loop X <- true."
 
-prop_attributes_reference_engine_diagnostic :: Property
-prop_attributes_reference_engine_diagnostic = unit $ do
+prop_attributes_core_diagnostic :: Property
+prop_attributes_core_diagnostic = unit $ do
   -- Unused attribute helper does not trigger the diagnostic for pure queries.
   unusedDs <- evalIO (checkSource "unused_attr.infera"
     "unused X <- put_attr X tag 1.\npure 1.\n> pure X?" [])
   filter ((== "attributes-reference-engine") . diagnosticCode) unusedDs === []
-  -- A query reaching an attribute predicate emits an Information diagnostic.
+  -- Core now handles reachable attribute predicates too.
   usedDs <- evalIO (checkSource "used_attr.infera"
     "tag.attr_unify_hook _ _.\nmark X <- put_attr X tag 1.\n> mark X, X = 2?" [])
   let attrDs = filter ((== "attributes-reference-engine") . diagnosticCode) usedDs
-  map diagnosticSeverity attrDs === [Information]
+  attrDs === []
   -- A pure program emits no attribute diagnostic.
   pureDs <- evalIO (checkSource "pure.infera" "p 1.\n> p X?" [])
   filter ((== "attributes-reference-engine") . diagnosticCode) pureDs === []
@@ -318,5 +318,5 @@ performanceDiagnosticGroup = Group "Actionable performance diagnostics"
     ("ambiguous equal sites preserve item fallback", prop_ambiguous_identical_sites),
     ("located parser preserves AST and actual identifiers", prop_located_parser_equivalence),
     ("unsaved imported hints retain original qualified locations", prop_unsaved_import_locations),
-    ("attributes-reference-engine routing diagnostic", prop_attributes_reference_engine_diagnostic)
+    ("attributes no longer imply reference routing", prop_attributes_core_diagnostic)
   ]

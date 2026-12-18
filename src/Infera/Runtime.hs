@@ -57,8 +57,8 @@ data Runner = Runner { program :: Program, resources :: IORef (IM.IntMap Resourc
   serial :: Int, world :: IORef Int, nextHandle :: IORef Int,
   parseCaches :: IORef (IM.IntMap (IORef (IM.IntMap Char, Bool, Int))),
   positions :: IORef (IM.IntMap Int),
-  -- | No attributes and no dynamic predicates: pure goals can run on the
-  -- Core engine ('pureSearch') and no attribute hooks are ever pending.
+  -- | No well-founded recursion or dynamic predicates: pure goals can run on the
+  -- Core engine when the current store allows it (see 'pureSearch').
   coreEligible :: Bool,
   -- | Set once a committed pure answer (or if-then-else condition) rests on
   -- an undefined goal of the well-founded model, so 'runProgram' can tell an
@@ -143,7 +143,7 @@ newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) F
   where
     mainEntry = [Compound "main" (map Var [0 .. a - 1]) | a <- [3, 2, 1, 0], isJust (lookupPred ("main", a) p)]
 
--- | Solve pure goals from the runner's state. Programs without attributes or
+-- | Solve pure goals from the runner's state. Programs without well-founded recursion or
 -- dynamic predicates run on the Core engine (and its JIT): the walked goals
 -- become a query over their free variables, and each answer's bindings are
 -- unified back into the runner's state, with the answer's own fresh

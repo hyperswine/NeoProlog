@@ -102,10 +102,19 @@ clpb.attribute_goals V ->
   [Goal].
 clpb.attribute_goals _ -> [].
 
-std_clpb_goal_for [V] 1 _ (sat (or V (not V))).
+# BDD reduction removes irrelevant variables, but they still have Boolean
+# domains. Retain those domains in residual goals, including for terminal 1.
 std_clpb_goal_for Vars B M (sat Formula) <-
-  B != 1,
-  std_clpb_to_formula B M Vars Formula.
+  std_clpb_to_formula B M Vars Core,
+  term_variables Core Seen,
+  std_clpb_domains Vars Seen Core Formula.
+
+std_clpb_domains [] _ F F.
+std_clpb_domains [V | Vs] Seen F Out <-
+  (std_clpb_has_var V Seen -> Next = F
+  ; F == 1 -> Next = (or V (not V))
+  ; Next = (and F (or V (not V)))),
+  std_clpb_domains Vs Seen Next Out.
 
 # ─── VARIABLE & GROUP COLLECTION ────────────────────────────────────────────
 

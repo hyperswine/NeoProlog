@@ -424,6 +424,7 @@ builtinSorts =
       (("str_lower", 2), [SStr, SStr]),
       (("label", 1), [SList SInt]),
       (("all_different", 1), [SList SInt]),
+      (("std_native_rat_float", 3), [SInt, SInt, SFloat]),
       (("std_native_clpz_sum", 2), [SList SInt, SInt]),
       (("std_native_clpz_element", 3), [SInt, SList SInt, SInt]),
       (("std_native_clpz_cumulative", 2), [SList SAny, SInt])
@@ -781,6 +782,7 @@ builtinDet name arity = case (name, arity) of
   ("del_attr", 2) -> Just Semidet
   ("clpz.attribute_goals", 3) -> Just Semidet
   ("copy_term_nat", 2) -> Just Semidet
+  ("std_native_rat_float", 3) -> Just Semidet
   ("std_native_between", 3) -> Just Nondet
   ("std_native_msort", 2) -> Just Semidet
   ("std_native_sort", 2) -> Just Semidet

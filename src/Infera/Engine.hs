@@ -35,7 +35,7 @@ import Infera.Syntax (Query, parseQuery)
 import Infera.Error (showSolveError)
 
 -- | Queries run on the core, and on the reference engine when they need
--- attributed variables or the well-founded semantics.
+-- well-founded semantics.
 solveQuery :: Program -> Query -> Search
 solveQuery = Core.solveQuery
 
