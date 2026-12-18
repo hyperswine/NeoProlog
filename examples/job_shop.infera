@@ -9,6 +9,7 @@
 # Proof gap: calls job_shop/3 outside its currently verified modes.
 report : partial.
 
+<- import "std/clpz".
 <- notable.
 
 # Plan order is fixed, so clients can inspect or constrain individual starts.
@@ -20,16 +21,11 @@ schedule_model Horizon
   Horizon >= 0,
   [A,B,C,D,E,F,Finish] in 0..Horizon,
   C #>= A + 3, D #>= B + 2, F #>= E + 2,
-  separate A 3 D 1, separate A 3 E 2, separate D 1 E 2,
-  separate C 2 B 2, separate C 2 F 1, separate B 2 F 1,
+  clpz.cumulative [task A 3 1, task D 1 1, task E 2 1] 1,
+  clpz.cumulative [task C 2 1, task B 2 1, task F 1 1] 1,
   Finish #>= C + 2, Finish #>= D + 1, Finish #>= F + 1,
   # Machine workload lower bounds strengthen the model without choosing order.
   Finish #>= 6, Finish #>= 5.
-
-# Reification posts a disjunction without prematurely choosing a machine order.
-separate A DA B DB <-
-  reify (A + DA #<= B) AB, reify (B + DB #<= A) BA,
-  AB + BA #>= 1.
 
 job_shop : semidet (int: <=) (list any: =>) (int: =>).
 job_shop Horizon Plan Finish <-

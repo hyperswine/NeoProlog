@@ -37,7 +37,6 @@ post store name arguments = case (name, arguments) of
                 term -> [term]
            in addDomains targets lower upper store
     other -> Left (TypeError "range (Lo..Hi)" other)
-  ("all_different", [list]) -> Just (different list)
   ("reify", [raw, truth]) -> Just $ case walk substitution raw of
     Compound "int_eq" [a, b] -> addReified RelEq a b truth store
     Compound "fd_ne" [a, b] -> addReified RelNe a b truth store
@@ -47,13 +46,12 @@ post store name arguments = case (name, arguments) of
     Compound "fd_gt" [a, b] -> addReified RelLe (plusOne b) a truth store
     other@(Var _) -> Left (InstantiationError other)
     other -> Left (TypeError "integer relation (#=, #!=, #<, #<=, #>, #>=)" other)
+  _ | Just n <- globalConstraintArity name, length arguments == n ->
+        Just (addGlobal name arguments store)
   _ -> Nothing
   where
     substitution = stSubst store
     relation rel a b = Just (addRelation rel a b store)
-    different raw = case unfoldCons (deepWalk substitution raw) of
-      (xs, Nothing) -> addAllDifferent xs store
-      _ -> Left (InstantiationError (deepWalk substitution raw))
     plusOne a = Compound "plus" [a, IntLit 1]
     parseBound (IntLit n) = Just (Fin n)
     parseBound (Atom "inf") = Just NegInf
@@ -130,7 +128,6 @@ postMutable store name arguments = case (name, arguments) of
                   term -> [term]
             Mutable.addDomains store targets lower upper
       other -> pure (Left (TypeError "range (Lo..Hi)" other))
-  ("all_different", [list]) -> Just (different list)
   ("reify", [raw, truth]) -> Just $ do
     value <- Mutable.walk store raw
     case value of
@@ -142,14 +139,11 @@ postMutable store name arguments = case (name, arguments) of
       Compound "fd_gt" [a, b] -> Mutable.addReified store RelLe (plusOne b) a truth
       other@(Var _) -> pure (Left (InstantiationError other))
       other -> pure (Left (TypeError "integer relation (#=, #!=, #<, #<=, #>, #>=)" other))
+  _ | Just n <- globalConstraintArity name, length arguments == n ->
+        Just (Mutable.addGlobal store name arguments)
   _ -> Nothing
   where
     relation rel a b = Just (Mutable.addRelation store rel a b)
-    different raw = do
-      value <- Mutable.deepWalk store raw
-      case unfoldCons value of
-        (xs, Nothing) -> Mutable.addAllDifferent store xs
-        _ -> pure (Left (InstantiationError value))
     plusOne a = Compound "plus" [a, IntLit 1]
     parseBound (IntLit n) = Just (Fin n)
     parseBound (Atom "inf") = Just NegInf

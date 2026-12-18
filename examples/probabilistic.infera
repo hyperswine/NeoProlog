@@ -1,17 +1,12 @@
 # Probabilistic logic programming in the style of ProbLog: each fact holds
 # independently with a probability, and the probability of a query is the
-# total weight of the worlds in which it can be proved.
-#
-# The interpreter collects the explanations of the query (the sets of
-# probabilistic facts one proof uses), then sums the worlds that contain an
-# explanation. Enumerating worlds is exponential in the number of facts;
-# ProbLog compiles the explanations to a decision diagram instead.
+# weighted model count of its explanations compiled to a decision diagram.
+<- import "std/bdd".
 <- notable.
 
-# Explicit acknowledgements of partiality or conservative proof gaps.
+# Explicit acknowledgement of conservative recursion proof gap on meta-rules.
 explain : partial.
-holds : unsafe.
-prob : unsafe partial.
+prob : partial.
 
 fact 0.6 (edge a b).
 fact 0.3 (edge b c).
@@ -26,21 +21,32 @@ explain [] E E.
 explain [G | Gs] E0 E <- fact _ G, (member G E0 -> E1 = E0 ; E1 = [G | E0]), explain Gs E1 E.
 explain [G | Gs] E0 E <- rule G Body, explain Body E0 E1, explain Gs E1 E.
 
-# world Facts Chosen Weight: every choice of facts, with its probability.
-world [] [] 1.0.
-world [F | Fs] [F | W] P <- fact Pf F, world Fs W P0, P is P0 * Pf.
-world [F | Fs] W P <- fact Pf F, world Fs W P0, P is P0 * (1.0 - Pf).
+# Map each probabilistic fact to a 0-based BDD variable index.
+fact_index F [F | _] I I.
+fact_index F [_ | Fs] I0 I <- I1 is I0 + 1, fact_index F Fs I1 I.
 
-holds World Explanations <- member E Explanations, subset_of E World, !.
+explanation_formula [] _ true.
+explanation_formula [F] Facts (var I) <- fact_index F Facts 0 I.
+explanation_formula [F | Fs] Facts (and (var I) Rest) <-
+  Fs != [],
+  fact_index F Facts 0 I,
+  explanation_formula Fs Facts Rest.
 
-subset_of [] _.
-subset_of [X | Xs] W <- member X W, subset_of Xs W.
+explanations_formula [] _ false.
+explanations_formula [E] Facts Form <- explanation_formula E Facts Form.
+explanations_formula [E | Es] Facts (or F1 F2) <-
+  Es != [],
+  explanation_formula E Facts F1,
+  explanations_formula Es Facts F2.
 
 prob Query P <-
   findall E (explain [Query] [] E) Explanations,
   findall F (fact _ F) Facts,
-  findall Pw (world Facts W Pw, holds W Explanations) Weights,
-  sum_list Weights P.
+  findall Pw (fact Pw _) Weights,
+  explanations_formula Explanations Facts Formula,
+  bdd.bdd_new M0,
+  bdd.bdd_formula Formula M0 M B,
+  bdd.bdd_weight Weights B M P.
 
 # a reaches c directly (0.8) or through b (0.6 * 0.3): 1 - 0.2 * 0.82.
 > prob (path a c) P?

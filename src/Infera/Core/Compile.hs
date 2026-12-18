@@ -70,6 +70,7 @@ import System.IO.Unsafe (unsafePerformIO)
 import Infera.Infer (joinSort)
 import qualified Infera.Program as P
 import Infera.AttributeSupport (attributeNames)
+import Infera.CLP (globalConstraintNames)
 import Infera.Standard (standardModule)
 import qualified Infera.Syntax as S
 import Infera.Syntax (Term (..))
@@ -1931,9 +1932,8 @@ leafBuiltins =
 -- the reference implementation, with the store passed in and out.
 constraintBuiltins :: [String]
 constraintBuiltins =
-  [ "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "reify", "in", "label", "$label_min",
-    "all_different"
-  ]
+  [ "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "reify", "in", "label", "$label_min"
+  ] ++ globalConstraintNames
 
 -- | Compile a goal that a running program handed to @call/N@. The caller
 -- exports it with its distinct unbound cells numbered @0, 1, ...@ and runs

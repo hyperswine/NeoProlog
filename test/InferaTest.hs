@@ -964,6 +964,156 @@ prop_modules_import_and_qualify = unit $ do
     Right _ -> failure
 
 -- ---------------------------------------------------------------------------
+-- Step 5: Fast attributes Stage 1/2 and std/bdd
+-- ---------------------------------------------------------------------------
+
+prop_attributes_stage1_and_stage2 :: Property
+prop_attributes_stage1_and_stage2 = unit $ do
+  let source = unlines
+        [ "m.attr_unify_hook Expected Val <- Expected = Val.",
+          "unused_attr X <- put_attr X m 1.",
+          "pure_add X Y Z <- Z is X + Y."
+        ]
+  -- Stage 1: pure query in a file containing an unused attribute predicate runs cleanly.
+  assertAnswers source "pure_add 20 22 Z?" ["Z = 42"]
+  -- Stage 2: CLP(Z) singleton domain narrowing wakes attribute hook.
+  assertAnswers source "put_attr X m Expected, X in 3..3?" ["X = 3, Expected = 3"]
+  assertAnswers source "put_attr X m 4, X in 3..3?" ["false."]
+  -- Stage 2: multiple attributed vars bound together wake in ascending (v, m) order.
+  let multiSrc = unlines
+        [ "a.attr_unify_hook Tag Val <- Tag = pair a Val.",
+          "b.attr_unify_hook Tag Val <- Tag = pair b Val."
+        ]
+  assertAnswers multiSrc "put_attr X a T1, put_attr Y b T2, pair X Y = pair 10 20?"
+    ["X = 10, T1 = pair a 10, Y = 20, T2 = pair b 20"]
+
+data BExpr
+  = BLit Bool
+  | BVar Int
+  | BNot BExpr
+  | BAnd BExpr BExpr
+  | BOr BExpr BExpr
+  | BXor BExpr BExpr
+  | BIff BExpr BExpr
+  | BImp BExpr BExpr
+  deriving (Show)
+
+genBExpr :: Int -> Int -> Gen BExpr
+genBExpr n 0 = Gen.choice [BLit <$> Gen.bool, BVar <$> Gen.int (Range.linear 0 (n - 1))]
+genBExpr n depth = Gen.choice
+  [ BLit <$> Gen.bool,
+    BVar <$> Gen.int (Range.linear 0 (n - 1)),
+    BNot <$> genBExpr n (depth - 1),
+    BAnd <$> genBExpr n (depth - 1) <*> genBExpr n (depth - 1),
+    BOr <$> genBExpr n (depth - 1) <*> genBExpr n (depth - 1),
+    BXor <$> genBExpr n (depth - 1) <*> genBExpr n (depth - 1),
+    BIff <$> genBExpr n (depth - 1) <*> genBExpr n (depth - 1),
+    BImp <$> genBExpr n (depth - 1) <*> genBExpr n (depth - 1)
+  ]
+
+evalBExpr :: [Bool] -> BExpr -> Bool
+evalBExpr env expr = case expr of
+  BLit b -> b
+  BVar i -> env !! i
+  BNot a -> not (evalBExpr env a)
+  BAnd a b -> evalBExpr env a && evalBExpr env b
+  BOr a b -> evalBExpr env a || evalBExpr env b
+  BXor a b -> evalBExpr env a /= evalBExpr env b
+  BIff a b -> evalBExpr env a == evalBExpr env b
+  BImp a b -> not (evalBExpr env a) || evalBExpr env b
+
+renderBExpr :: BExpr -> String
+renderBExpr expr = case expr of
+  BLit True -> "true"
+  BLit False -> "false"
+  BVar i -> "(var " ++ show i ++ ")"
+  BNot a -> "(not " ++ renderBExpr a ++ ")"
+  BAnd a b -> "(and " ++ renderBExpr a ++ " " ++ renderBExpr b ++ ")"
+  BOr a b -> "(or " ++ renderBExpr a ++ " " ++ renderBExpr b ++ ")"
+  BXor a b -> "(xor " ++ renderBExpr a ++ " " ++ renderBExpr b ++ ")"
+  BIff a b -> "(iff " ++ renderBExpr a ++ " " ++ renderBExpr b ++ ")"
+  BImp a b -> "(implies " ++ renderBExpr a ++ " " ++ renderBExpr b ++ ")"
+
+prop_bdd_truth_table_oracle :: Property
+prop_bdd_truth_table_oracle = withTests 60 . property $ do
+  n <- forAll (Gen.int (Range.linear 1 5))
+  expr <- forAll (genBExpr n 3)
+  tenths <- forAll (Gen.list (Range.singleton n) (Gen.int (Range.linear 1 9)))
+  let weights = map (\k -> fromIntegral k / 10.0 :: Double) tenths
+      allEnvs 0 = [[]]
+      allEnvs k = [b : rest | b <- [False, True], rest <- allEnvs (k - 1)]
+      satEnvs = [env | env <- allEnvs n, evalBExpr env expr]
+      expectedCount = fromIntegral (length satEnvs) :: Integer
+      envWeight env = product [if b then p else 1.0 - p | (b, p) <- zip env weights]
+      expectedWeight = sum (map envWeight satEnvs)
+      wList = "[" ++ concat (zipWith (++) ("" : repeat ", ") (map show weights)) ++ "]"
+      qText = "bdd.bdd_new M0, bdd.bdd_formula " ++ renderBExpr expr ++ " M0 M B, "
+        ++ "bdd.bdd_count " ++ show n ++ " B M Count, "
+        ++ "bdd.bdd_weight " ++ wList ++ " B M Weight, "
+        ++ "(once (bdd.bdd_model B M Model) -> Sat = yes ; Sat = no, Model = [])?"
+  (prog, _) <- evalIO (loadSource "<- import \"std/bdd\".\n") >>= evalEither
+  query <- evalEither (parseQuery qText)
+  let summary = solveAll prog query
+  summaryErrors summary === []
+  case summaryAnswers summary of
+    [ans] -> do
+      lookup "Count" (answerBindings ans) === Just (IntLit expectedCount)
+      case lookup "Weight" (answerBindings ans) of
+        Just (FloatLit w) -> assert (abs (w - expectedWeight) < 1e-9)
+        Just (IntLit w) -> assert (abs (fromIntegral w - expectedWeight) < 1e-9)
+        other -> annotateShow other >> failure
+      let expectedSat = if expectedCount > 0 then Atom "yes" else Atom "no"
+      lookup "Sat" (answerBindings ans) === Just expectedSat
+    other -> annotateShow other >> failure
+
+prop_bdd_queens_and_probabilistic :: Property
+prop_bdd_queens_and_probabilistic = unit $ do
+  probSrc <- evalIO (readFile "examples/probabilistic.infera")
+  (probProg, probQueries) <- evalIO (loadSource probSrc) >>= evalEither
+  length probQueries === 2
+  let queryFloat q = case summaryAnswers (solveAll probProg q) of
+        [ans] -> case lookup "P" (answerBindings ans) of
+          Just (FloatLit p) -> pure p
+          other -> annotateShow other >> failure
+        other -> annotateShow other >> failure
+  case probQueries of
+    [q1, q2] -> do
+      p1 <- queryFloat q1
+      p2 <- queryFloat q2
+      assert (abs (p1 - 0.836) < 1e-9)
+      assert (abs (p2 - 0.418) < 1e-9)
+    _ -> failure
+  -- 4-queens and 5-queens exact model counts via std/bdd card/all.
+  let queensSrc = unlines
+        [ "<- import \"std/bdd\".",
+          "<- notable.",
+          "between Lo Hi Lo <- Lo <= Hi.",
+          "between Lo Hi X <- Lo < Hi, Lo1 is Lo + 1, between Lo1 Hi X.",
+          "queens_count N Count <-",
+          "  N1 is N - 1, NV is N * N,",
+          "  findall (card [1] Vs) (between 0 N1 R, findall (var Id) (between 0 N1 C, Id is R * N + C) Vs) Rows,",
+          "  findall (card [1] Vs) (between 0 N1 C, findall (var Id) (between 0 N1 R, Id is R * N + C) Vs) Cols,",
+          "  DMax is 2 * N1, DMin is 0 - N1,",
+          "  findall (card [0, 1] Vs) (between 0 DMax S, findall (var Id) (between 0 N1 R, C is S - R, C >= 0, C <= N1, Id is R * N + C) Vs, Vs = [_, _ | _]) D1,",
+          "  findall (card [0, 1] Vs) (between DMin N1 D, findall (var Id) (between 0 N1 R, C is R - D, C >= 0, C <= N1, Id is R * N + C) Vs, Vs = [_, _ | _]) D2,",
+          "  bdd.bdd_new M0,",
+          "  bdd.bdd_formula (all Rows) M0 M1 B1,",
+          "  bdd.bdd_formula (all Cols) M1 M2 B2,",
+          "  bdd.bdd_formula (all D1) M2 M3 B3,",
+          "  bdd.bdd_formula (all D2) M3 M4 B4,",
+          "  bdd.bdd_ite B1 B2 0 M4 M5 B12,",
+          "  bdd.bdd_ite B12 B3 0 M5 M6 B123,",
+          "  bdd.bdd_ite B123 B4 0 M6 M7 BAll,",
+          "  bdd.bdd_count NV BAll M7 Count."
+        ]
+  (qProg, _) <- evalIO (loadSource queensSrc) >>= evalEither
+  let countFor n = do
+        q <- evalEither (parseQuery ("queens_count " ++ show n ++ " C?"))
+        pure (map showAnswer (summaryAnswers (solveAll qProg q)))
+  countFor 4 >>= (=== ["C = 2"])
+  countFor 5 >>= (=== ["C = 10"])
+
+-- ---------------------------------------------------------------------------
 
 inferaGroup :: Group
 inferaGroup =
@@ -990,6 +1140,9 @@ inferaGroup =
       ("term toolkit generated", prop_term_toolkit_generated),
       ("term toolkit edges", prop_term_toolkit_edges),
       ("attributed variable boundaries", prop_attributes_boundaries),
+      ("attributes stage 1 and stage 2", prop_attributes_stage1_and_stage2),
+      ("bdd truth table oracle", prop_bdd_truth_table_oracle),
+      ("bdd queens and probabilistic", prop_bdd_queens_and_probabilistic),
       ("engine cut", prop_engine_cut),
       ("engine control", prop_engine_control),
       ("engine disequality", prop_engine_disequality),

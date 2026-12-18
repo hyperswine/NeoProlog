@@ -11,7 +11,7 @@ module Infera.CLP.Mutable
     commit, historySize, storageSizes,
     changesSince, watchedSince, getSubst, walk, deepWalk, domainOf, watched, constraintCount,
     statistics, storeUnify, applyBindings, storeBind, addRelation, addDiseq,
-    addDomain, addDomains, addAllDifferent, addReified, propagate,
+    addDomain, addDomains, addAllDifferent, addGlobal, addReified, propagate,
   ) where
 
 import Control.Monad (foldM, forM_, unless, when)
@@ -25,14 +25,12 @@ import qualified Data.IntSet as IS
 import Data.List (foldl')
 import qualified Data.Set as Set
 import Control.Applicative ((<|>))
-import Infera.Arith (evalIntExpr)
 import Infera.CLP (Bound (..), Constraint (..), Domain (..), LinExpr (..), nonInteger,
                    ReductionOutcome (..), Reduced (..), Rel (..), Store (..), fullDomain)
 import qualified Infera.CLP as P
 import Infera.Error (SolveError (..))
-import Infera.Syntax (Term (..), VarId)
+import Infera.Syntax (Term (..), VarId, mkList)
 import Infera.Unify (Subst)
-import qualified Infera.Unify as U
 
 data Variable = Variable !(Maybe Term) !(Maybe Domain) !IntSet
 data Undo = Undo !(IO ()) !(Maybe VarId) !(Maybe IntSet)
@@ -283,7 +281,7 @@ freeze ms = do
   size <- constraintCount ms
   residualState <- readIORef (residuals ms)
   let residualList = case residualState of Original xs -> xs; Derived -> map snd (IM.toDescList cmap)
-      result = Store substitution domains residualList watchedIds cmap dependencies queued dirtyIds next size
+      result = Store substitution domains residualList watchedIds cmap dependencies queued dirtyIds next size IS.empty []
   writeIORef (cachedStore ms) result
   writeIORef (changedVars ms) IS.empty
   writeIORef (changedConstraints ms) IS.empty
@@ -438,19 +436,16 @@ addDiseq ms a b = atomic ms $ do
   liftIO (post ms c)
   runPropagation ms
 
+addGlobal :: MutableStore -> String -> [Term] -> Checked
+addGlobal ms name args = atomic ms $ do
+  snapshot <- liftIO (freeze ms)
+  result <- liftEither (P.addGlobal name args snapshot)
+  case result of
+    Nothing -> throwError Failed
+    Just updated -> liftIO (replaceStore ms updated)
+
 addAllDifferent :: MutableStore -> [Term] -> Checked
-addAllDifferent ms terms = atomic ms $ do
-  ts <- liftIO (mapM (deepWalk ms) terms)
-  let integerItem (Var _) = True
-      integerItem t = case evalIntExpr U.emptySubst t of Right (Just _) -> True; _ -> False
-  when (length ts > 1) $
-    if all integerItem ts
-      then liftIO (post ms (CAllDifferent ts)) >> runPropagation ms
-      else forM_ [(a, b) | (i, a) <- zip [0 :: Int ..] ts, b <- drop (i + 1) ts] $ \(a,b) -> do
-        integers ms [a, b]
-        c <- liftIO (relation ms RelNe a b)
-        liftIO (post ms c)
-        runPropagation ms
+addAllDifferent ms terms = addGlobal ms "all_different" [mkList terms Nothing]
 
 addReified :: MutableStore -> Rel -> Term -> Term -> Term -> Checked
 addReified ms rel a b truth = atomic ms $ do

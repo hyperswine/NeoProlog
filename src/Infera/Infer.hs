@@ -30,6 +30,7 @@ import Data.Set (Set)
 import qualified Data.IntSet as IS
 import qualified Data.Set as Set
 import Infera.Arith (arithOps, compareNumeric, evalNumeric)
+import Infera.CLP (globalConstraintArity)
 import Infera.Effects (effectKeys)
 import qualified Infera.Termination.Analysis as Termination
 import Infera.Program
@@ -422,7 +423,10 @@ builtinSorts =
       (("str_upper", 2), [SStr, SStr]),
       (("str_lower", 2), [SStr, SStr]),
       (("label", 1), [SList SInt]),
-      (("all_different", 1), [SList SInt])
+      (("all_different", 1), [SList SInt]),
+      (("std_native_clpz_sum", 2), [SList SInt, SInt]),
+      (("std_native_clpz_element", 3), [SInt, SList SInt, SInt]),
+      (("std_native_clpz_cumulative", 2), [SList SAny, SInt])
     ]
 
 clauseVarEvidence :: SortEnv -> Clause -> VarEv
@@ -724,6 +728,7 @@ inferGroundness prog ins = go (env0, env0)
 -- | Determinism of builtins (Nothing = not a builtin).
 builtinDet :: String -> Int -> Maybe Det
 builtinDet name arity | (name,arity) `elem` effectKeys = Just Det
+builtinDet name arity | globalConstraintArity name == Just arity = Just Semidet
 builtinDet name arity = case (name, arity) of
   ("true", 0) -> Just Det
   ("fail", 0) -> Just Semidet
@@ -746,7 +751,6 @@ builtinDet name arity = case (name, arity) of
   ("fd_ge", 2) -> Just Semidet
   ("in", 2) -> Just Semidet
   ("reify", 2) -> Just Semidet
-  ("all_different", 1) -> Just Semidet
   ("label", 1) -> Just Nondet
   ("minimize", 2) -> Just Semidet
   ("not", 1) -> Just Semidet

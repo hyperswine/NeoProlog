@@ -138,8 +138,10 @@ runEffectQuery p q
 newRunner :: Program -> IO Runner
 newRunner p = Runner p <$> newIORef (IM.fromList [(0,Resource (Stream H.stdin) False),(1,Resource (Stream H.stdout) False),(2,Resource (Stream H.stderr) False)])
   <*> (hashUnique <$> newUnique) <*> newIORef 0 <*> newIORef 3 <*> newIORef IM.empty <*> newIORef IM.empty
-  <*> pure (not (needsReference p []) && null (dynamicNames p))
+  <*> pure (not (needsReference p mainEntry) && null (dynamicNames p))
   <*> newIORef False
+  where
+    mainEntry = [Compound "main" (map Var [0 .. a - 1]) | a <- [3, 2, 1, 0], isJust (lookupPred ("main", a) p)]
 
 -- | Solve pure goals from the runner's state. Programs without attributes or
 -- dynamic predicates run on the Core engine (and its JIT): the walked goals

@@ -1,0 +1,162 @@
+# Reduced ordered binary decision diagrams as plain values.
+# Leaves are 0 (false) and 1 (true); internal nodes are integer ids >= 2.
+<- import "std/assoc".
+<- notable.
+
+bdd_ite : partial.
+bdd_formula : partial.
+bdd_model : partial.
+std_bdd_cnt : partial.
+std_bdd_wt : partial.
+
+bdd_new (bdd_st 2 E E E) <- assoc.empty_assoc E.
+
+bdd_var V M0 M B <- std_bdd_mk V 0 1 M0 M B.
+
+std_bdd_mk V L H S0 S Id <-
+  (L = H -> Id = L, S = S0
+  ; S0 = (bdd_st N U M C),
+    (assoc.get_assoc (bdd_n V L H) U I -> Id = I, S = S0
+    ; Id = N, N1 is N + 1,
+      assoc.put_assoc (bdd_n V L H) U N U1,
+      assoc.put_assoc N M (bdd_n V L H) M1,
+      S = (bdd_st N1 U1 M1 C))).
+
+std_bdd_node (bdd_st _ _ M _) I V L H <- assoc.get_assoc I M (bdd_n V L H).
+
+std_bdd_top S I V <- (I < 2 -> V = 1000000000 ; std_bdd_node S I V _ _).
+
+std_bdd_cof S I V L H <-
+  (I < 2 -> L = I, H = I
+  ; std_bdd_node S I W L0 H0,
+    (W = V -> L = L0, H = H0 ; L = I, H = I)).
+
+bdd_ite F G H S0 S R <-
+  (F = 1 -> R = G, S = S0
+  ; F = 0 -> R = H, S = S0
+  ; G = H -> R = G, S = S0
+  ; G = 1, H = 0 -> R = F, S = S0
+  ; S0 = (bdd_st _ _ _ C), assoc.get_assoc (bdd_i F G H) C R0 -> R = R0, S = S0
+  ; std_bdd_top S0 F VF, std_bdd_top S0 G VG, std_bdd_top S0 H VH,
+    V is min VF (min VG VH),
+    std_bdd_cof S0 F V F0 F1,
+    std_bdd_cof S0 G V G0 G1,
+    std_bdd_cof S0 H V H0 H1,
+    bdd_ite F0 G0 H0 S0 S1 R0,
+    bdd_ite F1 G1 H1 S1 S2 R1,
+    std_bdd_mk V R0 R1 S2 S3 R,
+    S3 = (bdd_st N U M C3),
+    assoc.put_assoc (bdd_i F G H) C3 R C4,
+    S = (bdd_st N U M C4)).
+
+bdd_formula 0 M M 0.
+bdd_formula 1 M M 1.
+bdd_formula false M M 0.
+bdd_formula true M M 1.
+bdd_formula (var V) M0 M B <- std_bdd_mk V 0 1 M0 M B.
+bdd_formula (not A) M0 M B <- bdd_formula A M0 M1 BA, bdd_ite BA 0 1 M1 M B.
+bdd_formula (and A B) M0 M R <- bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB, bdd_ite BA BB 0 M2 M R.
+bdd_formula (or A B) M0 M R <- bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB, bdd_ite BA 1 BB M2 M R.
+bdd_formula (xor A B) M0 M R <-
+  bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB,
+  bdd_ite BB 0 1 M2 M3 NB, bdd_ite BA NB BB M3 M R.
+bdd_formula (iff A B) M0 M R <-
+  bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB,
+  bdd_ite BB 0 1 M2 M3 NB, bdd_ite BA BB NB M3 M R.
+bdd_formula (implies A B) M0 M R <- bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB, bdd_ite BA BB 1 M2 M R.
+bdd_formula (ite A B C) M0 M R <-
+  bdd_formula A M0 M1 BA, bdd_formula B M1 M2 BB, bdd_formula C M2 M3 BC,
+  bdd_ite BA BB BC M3 M R.
+bdd_formula (all Fs) M0 M R <- std_bdd_all Fs 1 M0 M R.
+bdd_formula (any Fs) M0 M R <- std_bdd_any Fs 0 M0 M R.
+bdd_formula (card Ks Fs) M0 M R <-
+  std_bdd_formulas Fs M0 M1 Bs,
+  std_bdd_card_rows Bs [1] M1 M2 Rows,
+  std_bdd_card_pick 0 Rows Ks 0 M2 M R.
+
+std_bdd_all [] Acc M M Acc.
+std_bdd_all [F | Fs] Acc M0 M R <-
+  bdd_formula F M0 M1 B, bdd_ite Acc B 0 M1 M2 Acc1, std_bdd_all Fs Acc1 M2 M R.
+
+std_bdd_any [] Acc M M Acc.
+std_bdd_any [F | Fs] Acc M0 M R <-
+  bdd_formula F M0 M1 B, bdd_ite Acc 1 B M1 M2 Acc1, std_bdd_any Fs Acc1 M2 M R.
+
+std_bdd_formulas [] M M [].
+std_bdd_formulas [F | Fs] M0 M [B | Bs] <-
+  bdd_formula F M0 M1 B, std_bdd_formulas Fs M1 M Bs.
+
+std_bdd_card_rows [] Rows M M Rows.
+std_bdd_card_rows [B | Bs] Rows0 M0 M Rows <-
+  std_bdd_card_step B 0 Rows0 M0 M1 Rows1,
+  std_bdd_card_rows Bs Rows1 M1 M Rows.
+
+std_bdd_card_step B Prev [] M0 M [Last] <- bdd_ite B Prev 0 M0 M Last.
+std_bdd_card_step B Prev [Cur | Rest] M0 M [Next | More] <-
+  bdd_ite B Prev Cur M0 M1 Next,
+  std_bdd_card_step B Cur Rest M1 M More.
+
+std_bdd_card_pick _ [] _ Acc M M Acc.
+std_bdd_card_pick I [B | Bs] Ks Acc M0 M R <-
+  I1 is I + 1,
+  (member I Ks -> bdd_ite Acc 1 B M0 M1 Acc1 ; Acc1 = Acc, M1 = M0),
+  std_bdd_card_pick I1 Bs Ks Acc1 M1 M R.
+
+# Memoized model count over variables 0 .. N-1.
+bdd_count N 0 _ 0.
+bdd_count N 1 _ C <- C is 2 ^ N.
+bdd_count N B M C <-
+  B > 1,
+  assoc.empty_assoc Memo0,
+  std_bdd_cnt N B M Memo0 _ C0,
+  std_bdd_node M B W _ _,
+  C is C0 * 2 ^ W.
+
+std_bdd_cnt _ 0 _ Memo Memo 0.
+std_bdd_cnt _ 1 _ Memo Memo 1.
+std_bdd_cnt N I M Memo0 Memo C <-
+  I > 1,
+  (assoc.get_assoc I Memo0 C0 -> C = C0, Memo = Memo0
+  ; std_bdd_node M I W L H,
+    std_bdd_cnt N L M Memo0 Memo1 CL,
+    std_bdd_cnt N H M Memo1 Memo2 CH,
+    std_bdd_top_or N M L WL,
+    std_bdd_top_or N M H WH,
+    C is CL * 2 ^ (WL - W - 1) + CH * 2 ^ (WH - W - 1),
+    assoc.put_assoc I Memo2 C Memo).
+
+std_bdd_top_or N M I V <- (I < 2 -> V = N ; std_bdd_node M I V _ _).
+
+# Memoized weighted model count: Ws is [P0, P1, ...] where P_v is the weight
+# of variable v being 1 (and 1.0 - P_v for 0).
+bdd_weight _ 0 _ 0.0.
+bdd_weight _ 1 _ 1.0.
+bdd_weight Ws B M W <-
+  B > 1,
+  assoc.empty_assoc E0,
+  std_bdd_index_weights 0 Ws E0 WMap,
+  assoc.empty_assoc Memo0,
+  std_bdd_wt B M WMap Memo0 _ W.
+
+std_bdd_index_weights _ [] Map Map.
+std_bdd_index_weights I [P | Ps] Map0 Map <-
+  assoc.put_assoc I Map0 P Map1,
+  I1 is I + 1,
+  std_bdd_index_weights I1 Ps Map1 Map.
+
+std_bdd_wt 0 _ _ Memo Memo 0.0.
+std_bdd_wt 1 _ _ Memo Memo 1.0.
+std_bdd_wt I M WMap Memo0 Memo W <-
+  I > 1,
+  (assoc.get_assoc I Memo0 W0 -> W = W0, Memo = Memo0
+  ; std_bdd_node M I V L H,
+    assoc.get_assoc V WMap P,
+    std_bdd_wt L M WMap Memo0 Memo1 WL,
+    std_bdd_wt H M WMap Memo1 Memo2 WH,
+    W is P * WH + (1.0 - P) * WL,
+    assoc.put_assoc I Memo2 W Memo).
+
+# Enumerate satisfying partial assignments along paths from B to 1.
+bdd_model 1 _ [].
+bdd_model I M [pair V 0 | Rest] <- I > 1, std_bdd_node M I V L _, L != 0, bdd_model L M Rest.
+bdd_model I M [pair V 1 | Rest] <- I > 1, std_bdd_node M I V _ H, H != 0, bdd_model H M Rest.

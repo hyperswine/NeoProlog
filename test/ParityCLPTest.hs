@@ -14,6 +14,7 @@ import GHC.Float (castDoubleToWord64)
 import Hedgehog hiding (Var)
 import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
+import Infera (loadSource)
 import Infera.CLP
 import qualified Infera.Engine.Reference as Reference
 import Infera.Error
@@ -229,6 +230,120 @@ prop_large_integer_and_holey_domain = unit $ do
   sort (map (values [0, 1, 2]) (found items)) ===
     [map IntLit [huge, 0, 0], map IntLit [huge + 2, 2, 1], map IntLit [huge + 3, 3, 1]]
 
+prop_clpz_sum_model :: Property
+prop_clpz_sum_model = withTests 200 . property $ do
+  n <- forAll (Gen.int (Range.linear 0 4))
+  bounds <- forAll (Gen.list (Range.singleton n) $ do
+    lo <- Gen.integral (Range.linear (-2) 2)
+    hi <- Gen.integral (Range.linear lo (lo + 3))
+    pure (lo, hi))
+  tLo <- forAll (Gen.integral (Range.linear (-4) 4))
+  tHi <- forAll (Gen.integral (Range.linear tLo (tLo + 5)))
+  let xs = [Var i | i <- [0 .. n - 1]]
+      total = Var n
+      goals =
+        [domain (Var i) lo hi | (i, (lo, hi)) <- zip [0 ..] bounds]
+        ++ [domain total tLo tHi,
+            app "std_native_clpz_sum" [list xs, total],
+            app "label" [list (xs ++ [total])]]
+      names = [("X" ++ show i, i) | i <- [0 .. n - 1]] ++ [("Total", n)]
+      query = Query goals names (n + 1)
+      assignments [] = [[]]
+      assignments ((lo, hi) : rest) = [v : vs | v <- [lo .. hi], vs <- assignments rest]
+      expected = sort
+        [map IntLit (vs ++ [s])
+        | vs <- assignments bounds, let s = sum vs, s >= tLo && s <= tHi]
+  items <- compareQuery emptyProgram query
+  noIssues items
+  sort (map (values [0 .. n]) (found items)) === expected
+
+prop_clpz_element_model :: Property
+prop_clpz_element_model = withTests 200 . property $ do
+  n <- forAll (Gen.int (Range.linear 1 4))
+  bounds <- forAll (Gen.list (Range.singleton n) $ do
+    lo <- Gen.integral (Range.linear 0 3)
+    hi <- Gen.integral (Range.linear lo (lo + 2))
+    pure (lo, hi))
+  iLo <- forAll (Gen.integral (Range.linear 0 (fromIntegral n)))
+  iHi <- forAll (Gen.integral (Range.linear iLo (fromIntegral n + 1)))
+  vLo <- forAll (Gen.integral (Range.linear 0 3))
+  vHi <- forAll (Gen.integral (Range.linear vLo (vLo + 3)))
+  let idx = Var 0
+      val = Var 1
+      xs = [Var (i + 2) | i <- [0 .. n - 1]]
+      goals =
+        [domain idx iLo iHi, domain val vLo vHi]
+        ++ [domain (Var (i + 2)) lo hi | (i, (lo, hi)) <- zip [0 ..] bounds]
+        ++ [app "std_native_clpz_element" [idx, list xs, val],
+            app "label" [list ([idx, val] ++ xs)]]
+      names = [("I", 0), ("V", 1)] ++ [("X" ++ show i, i + 2) | i <- [0 .. n - 1]]
+      query = Query goals names (n + 2)
+      assignments [] = [[]]
+      assignments ((lo, hi) : rest) = [v : vs | v <- [lo .. hi], vs <- assignments rest]
+      expected = sort
+        [map IntLit (k : v : vs)
+        | k <- [max 1 iLo .. min (fromIntegral n) iHi],
+          vs <- assignments bounds,
+          let v = vs !! fromIntegral (k - 1),
+          v >= vLo && v <= vHi]
+  items <- compareQuery emptyProgram query
+  noIssues items
+  sort (map (values [0 .. n + 1]) (found items)) === expected
+
+prop_clpz_cumulative_model :: Property
+prop_clpz_cumulative_model = withTests 200 . property $ do
+  n <- forAll (Gen.int (Range.linear 1 4))
+  specs <- forAll (Gen.list (Range.singleton n) $ do
+    lo <- Gen.integral (Range.linear 0 3)
+    hi <- Gen.integral (Range.linear lo (lo + 2))
+    dur <- Gen.integral (Range.linear 0 3)
+    use <- Gen.integral (Range.linear 0 3)
+    pure (lo, hi, dur, use))
+  limit <- forAll (Gen.integral (Range.linear 0 4))
+  let starts = [Var i | i <- [0 .. n - 1]]
+      tasks = [app "task" [Var i, IntLit d, IntLit u] | (i, (_, _, d, u)) <- zip [0 ..] specs]
+      goals =
+        [domain (Var i) lo hi | (i, (lo, hi, _, _)) <- zip [0 ..] specs]
+        ++ [app "std_native_clpz_cumulative" [list tasks, IntLit limit],
+            app "label" [list starts]]
+      names = [("S" ++ show i, i) | i <- [0 .. n - 1]]
+      query = Query goals names n
+      assignments [] = [[]]
+      assignments ((lo, hi, _, _) : rest) = [s : ss | s <- [lo .. hi], ss <- assignments rest]
+      ok ss =
+        let intervals = [(s, s + d, u) | (s, (_, _, d, u)) <- zip ss specs, d > 0, u > 0]
+            points = [t | (a, b, _) <- intervals, t <- [a .. b - 1]]
+         in all (\t -> sum [u | (a, b, u) <- intervals, a <= t && t < b] <= limit) points
+      expected = sort [map IntLit ss | ss <- assignments specs, ok ss]
+  items <- compareQuery emptyProgram query
+  noIssues items
+  sort (map (values [0 .. n - 1]) (found items)) === expected
+
+prop_clpz_module_and_pruning :: Property
+prop_clpz_module_and_pruning = unit $ do
+  (prog, _) <- evalIO (loadSource "<- import \"std/clpz\".\n") >>= evalEither
+  -- Compulsory-part pruning before labeling: task A in [0..1] dur 3 use 2 has
+  -- compulsory part [1..3) of height 2; with limit 2, task B dur 2 use 1 in 0..4
+  -- cannot start at 0, 1, or 2 (only 3 or 4).
+  items <- compareText prog "A in 0..1, B in 0..4, clpz.cumulative [task A 3 2, task B 2 1] 2?"
+  noIssues items
+  case found items of
+    [st] -> domainOf (Reference.ssStore st) 1 === Just (Domain (Fin 3) (Fin 4) mempty)
+    other -> annotateShow (length other) >> failure
+  -- Element pruning before labeling: I in 1..4 with [10, 20, 30, 40] and V in 15..25
+  -- immediately fixes I = 2 and V = 20.
+  elItems <- compareText prog "I in 1..4, V in 15..25, clpz.element I [10, 20, 30, 40] V?"
+  noIssues elItems
+  map (values [0, 1]) (found elItems) === [[IntLit 2, IntLit 20]]
+  -- Module re-exports, failure cases, and errors match across engines.
+  forM_
+    [ "[X, Y, Z] in 1..3, clpz.all_different [X, Y, Z], clpz.sum [X, Y, Z] 6, label [X, Y, Z]?",
+      "clpz.element I [] V?",
+      "clpz.sum [1, a] S?",
+      "clpz.cumulative [not_a_task 0 1 1] 1?",
+      "clpz.element I [1 | Tail] V?"
+    ] $ \source -> compareText prog source >> pure ()
+
 parityCLPGroup :: Group
 parityCLPGroup = Group "engine parity: clp"
   [ ("bounded_reification_abs_and_distinct", prop_bounded_reification_abs_and_distinct)
@@ -237,4 +352,8 @@ parityCLPGroup = Group "engine parity: clp"
   , ("nested_subsearch_complete_store", prop_nested_subsearch_complete_store)
   , ("labeling_quirks_and_errors", prop_labeling_quirks_and_errors)
   , ("large_integer_and_holey_domain", prop_large_integer_and_holey_domain)
+  , ("clpz_sum_model", prop_clpz_sum_model)
+  , ("clpz_element_model", prop_clpz_element_model)
+  , ("clpz_cumulative_model", prop_clpz_cumulative_model)
+  , ("clpz_module_and_pruning", prop_clpz_module_and_pruning)
   ]

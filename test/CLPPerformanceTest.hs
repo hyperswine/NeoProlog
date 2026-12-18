@@ -287,7 +287,7 @@ prop_propagation_regressions = withTests 1 $ property $ do
      (Compound "minus" [Var 1,Var 1], Compound "abs" [Var 0], 1)]
   let expression = Compound "plus" [Var 0, IntLit 0]
       currentGlobal = continue (\s -> storeUnify s (Var 0) (Atom "bad"))
-        (propagate emptyStore {stConstraints = [CAllDifferent [expression,Var 1]]})
+        (propagate emptyStore {stConstraints = [CGlobal "all_different" [mkList [expression,Var 1] Nothing]]})
       referencePair = continue (\s -> Ref.storeUnify s (Var 0) (Atom "bad"))
         (Ref.addRelation Ref.RelNe expression (Var 1) Ref.emptyStore)
   accepted currentGlobal === accepted referencePair

@@ -1556,10 +1556,10 @@ delegate m goal cont = case goal of
       kernel <- constraintKernel m
       variables <- NativeConstraint.labelVariablesMutable kernel list
       nativeLabel m variables cont
-    mutableBuiltin name arguments = case arguments of
-      [_] -> name == "all_different"
-      [_, _] -> name `elem` ["neq", "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "in", "reify"]
-      _ -> False
+    mutableBuiltin name arguments
+      | CLP.globalConstraintArity name == Just (length arguments) = True
+    mutableBuiltin name [_, _] = name `elem` ["neq", "int_eq", "fd_ne", "fd_le", "fd_lt", "fd_ge", "fd_gt", "in", "reify"]
+    mutableBuiltin _ _ = False
 
 -- Immutable compatibility is confined to the leaf boundary. Importing its
 -- selected result is trailed, so older Core choices can still restore it.

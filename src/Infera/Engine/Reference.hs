@@ -44,6 +44,7 @@ where
 
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
+import qualified Data.IntSet as IS
 import Data.List (foldl', intercalate, mapAccumL, nub, sortOn, sortBy, groupBy)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -359,15 +360,42 @@ traceClause env p argsW goal items = case envTrace env of
         Traced inner : rest -> Traced inner : go (maybe reported (: reported) (traceError inner)) rest
         item : rest -> item : go reported rest
 
+-- | Extract all (module, value) attributes for one variable in ascending
+-- module order, returning the remaining attribute map without that variable.
+takeVarAttrs :: VarId -> Map (VarId, String) Term -> ([(String, Term)], Map (VarId, String) Term)
+takeVarAttrs v attrs =
+  let (lt, eqEmpty, ge) = Map.splitLookup (v, "") attrs
+      (mid, eqNext, gt) = Map.splitLookup (v + 1, "") ge
+      withEmpty = maybe id (Map.insert (v, "")) eqEmpty mid
+      rest = Map.union lt (maybe id (Map.insert (v + 1, "")) eqNext gt)
+   in ([(m, val) | ((_, m), val) <- Map.toAscList withEmpty], rest)
+
+hasVarAttrs :: VarId -> Map (VarId, String) Term -> Bool
+hasVarAttrs v attrs = case Map.lookupGE (v, "") attrs of
+  Just ((v', _), _) -> v' == v
+  Nothing -> False
+
 -- Hooks run at goal boundaries, so all of a head has unified before a hook
--- observes it. The persistent map is removed before invoking queued hooks.
+-- observes it. Only variables recorded as newly bound in the store are
+-- inspected, in ascending (var, module) order.
 wakeAttributes :: Env -> Int -> SolverState -> Search
-wakeAttributes env fuel st =
-  let pending=[((v,m),value,walk (subst st) (Var v)) | ((v,m),value)<-Map.toAscList(ssAttributes st), walk (subst st) (Var v)/=Var v]
-  in if null pending then [Found st] else
-       let ready=st{ssAttributes=foldr (Map.delete . (\(key,_,_)->key)) (ssAttributes st) pending}
-           hooks=[Compound (m++".attr_unify_hook") [value,other] | ((_,m),value,other)<-pending]
-       in solveGoals env fuel ready hooks
+wakeAttributes env fuel st = case drainPendingAttrs (ssStore st) of
+  ([], _) -> [Found st]
+  (rawPending, store0) ->
+    let go (attrs, store, hooksAcc) v =
+          let val = walk (stSubst store) (Var v)
+           in if val == Var v
+                then (attrs, store, hooksAcc)
+                else
+                  let (entries, attrs') = takeVarAttrs v attrs
+                      store' = unwatchAttrVar v store
+                      hooks = [Compound (m ++ ".attr_unify_hook") [attrVal, val] | (m, attrVal) <- entries]
+                   in (attrs', store', hooksAcc ++ hooks)
+        (attrsFinal, storeFinal, allHooks) =
+          foldl' go (ssAttributes st, store0, []) (IS.toAscList (IS.fromList rawPending))
+     in if null allHooks
+          then [Found st {ssStore = storeFinal, ssAttributes = attrsFinal}]
+          else solveGoals env fuel st {ssStore = storeFinal, ssAttributes = attrsFinal} allHooks
 
 -- | The body that @call@ runs. What its variables stand for now is part of
 -- it, so a condition or a cut held in a variable keeps its meaning. A bare
@@ -377,6 +405,7 @@ calledBody s barrier = go
   where
     go goal = case walk s goal of
       Compound name [a, b] | name `elem` [",", ";", "->"] -> Compound name [go a, go b]
+      Compound "$cut" [b] | IntLit n <- walk s b -> Compound "$cut" [IntLit n]
       other -> replaceCuts barrier other
 
 solveGoalRaw :: Env -> Int -> SolverState -> Term -> Search
@@ -390,14 +419,17 @@ solveGoalRaw env fuel st g0 =
             then opaque (solveGoal env fuel st (calledBody s (negate (ssFresh st) - 1) goal))
             else [BranchError (TypeError "callable" goal)]
         Compound "put_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
-          (Var v,Atom m) -> [Found st{ssAttributes=Map.insert (v,m) value (ssAttributes st)}]
-          (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" other)]
+          (Var v,Atom m) -> [Found st{ssStore=watchAttrVar v store, ssAttributes=Map.insert (v,m) value (ssAttributes st)}]
+          (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" (deepWalk s other))]
         Compound "get_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
           (Var v,Atom m) -> maybe [] (\x->checked st(storeUnify store value x)) (Map.lookup(v,m)(ssAttributes st))
           _ -> []
         Compound "del_attr" [variable,moduleName] -> case (walk s variable,walk s moduleName) of
-          (Var v,Atom m) -> [Found st{ssAttributes=Map.delete(v,m)(ssAttributes st)}]
-          (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" other)]
+          (Var v,Atom m) ->
+            let attrs' = Map.delete (v,m) (ssAttributes st)
+                store' = if hasVarAttrs v attrs' then store else unwatchAttrVar v store
+             in [Found st{ssStore=store', ssAttributes=attrs'}]
+          (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" (deepWalk s other))]
         Compound "copy_term" [source,target] -> copyAttributed st source target
         Compound "copy_term_nat" [source,target] -> solveGoalRaw env fuel st (Compound "$copy_plain" [source,target])
         Compound "$copy_plain" [source,target] ->
@@ -442,7 +474,8 @@ solveGoalRaw env fuel st g0 =
         Compound "in" [x, r] -> inDomain st x r
         Compound "label" [l] -> labeling env st l
         Compound "$label_min" [cost, l] -> labelMinimum st cost l
-        Compound "all_different" [l] -> allDifferent st l
+        Compound name args | globalConstraintArity name == Just (length args) ->
+          checked st (addGlobal name args store)
         -- control
         Compound "call" (p : args) ->
           let goal = case walk s p of
@@ -474,11 +507,11 @@ solveGoalRaw env fuel st g0 =
         Compound "char_code" [c, n] -> case (walk s c, walk s n) of
           (CharLit ch, _) -> checked st (storeUnify store n (IntLit (fromIntegral (fromEnum ch))))
           (_, IntLit code) -> checked st (storeUnify store c (CharLit (toEnum (fromIntegral code))))
-          (other, _) -> [BranchError (InstantiationError other)]
+          (other, _) -> [BranchError (InstantiationError (deepWalk s other))]
         Compound "term_str" [t, str] -> checked st (storeUnify store str (StrLit (showValue (deepWalk s t))))
         Compound "str_lines" [a, l] -> case walk s a of
           StrLit str -> checked st (storeUnify store l (mkList (map StrLit (lines str)) Nothing))
-          other -> [BranchError (TypeError "string" other)]
+          other -> [BranchError (TypeError "string" (deepWalk s other))]
         Compound "not" [g] -> negation env fuel st g
         Compound "once" [g] ->
           let sub = solveGoal env fuel st g
@@ -511,17 +544,17 @@ solveGoalRaw env fuel st g0 =
         Compound "str_concat" [a, b, c] -> strConcat st a b c
         Compound "str_length" [a, n] -> case walk s a of
           StrLit str -> checked st (storeUnify store n (IntLit (fromIntegral (length str))))
-          other -> [BranchError (TypeError "string" other)]
+          other -> [BranchError (TypeError "string" (deepWalk s other))]
         Compound "str_chars" [a, cs] -> case walk s a of
           StrLit str -> checked st (storeUnify store cs (mkList (map CharLit str) Nothing))
           Var _ -> case deepWalk s cs of
             t | Just chars <- charList t -> checked st (storeUnify store a (StrLit chars))
             other -> [BranchError (InstantiationError other)]
-          other -> [BranchError (TypeError "string" other)]
+          other -> [BranchError (TypeError "string" (deepWalk s other))]
         Compound "str_atom" [a, b] -> case (walk s a, walk s b) of
           (StrLit str, _) -> checked st (storeUnify store b (Atom str))
           (_, Atom at) -> checked st (storeUnify store a (StrLit at))
-          (other, _) -> [BranchError (InstantiationError other)]
+          (other, _) -> [BranchError (InstantiationError (deepWalk s other))]
         Compound "str_num" [a, b] -> case (walk s a, walk s b) of
           (StrLit str, _) -> case parseTerm str of
             Right n@(IntLit _) -> checked st (storeUnify store b n)
@@ -529,7 +562,7 @@ solveGoalRaw env fuel st g0 =
             _ -> []
           (_, n@(IntLit _)) -> checked st (storeUnify store a (StrLit (show n)))
           (_, n@(FloatLit _)) -> checked st (storeUnify store a (StrLit (show n)))
-          (other, _) -> [BranchError (InstantiationError other)]
+          (other, _) -> [BranchError (InstantiationError (deepWalk s other))]
         Compound "str_upper" [a, b] -> strMap toUpper st a b
         Compound "str_lower" [a, b] -> strMap toLower st a b
         goal -> callPred env fuel st goal
@@ -696,7 +729,7 @@ strConcat st a b c =
             [ checked st (storeUnify store a (StrLit x) >>= maybe (Right Nothing) (\st' -> storeUnify st' b (StrLit y)))
             | (x, y) <- [splitAt i z | i <- [0 .. length z]]
             ]
-        (x, y, _) -> [BranchError (InstantiationError (if isStr x then y else x))]
+        (x, y, _) -> [BranchError (InstantiationError (deepWalk s (if isStr x then y else x)))]
   where
     isStr (StrLit _) = True
     isStr _ = False
@@ -704,7 +737,7 @@ strConcat st a b c =
 strMap :: (Char -> Char) -> SolverState -> Term -> Term -> Search
 strMap f st a b = case walk (subst st) a of
   StrLit x -> checked st (storeUnify (ssStore st) b (StrLit (map f x)))
-  other -> [BranchError (TypeError "string" other)]
+  other -> [BranchError (TypeError "string" (deepWalk (subst st) other))]
 
 -- | Run a sub-search whose cuts are local: drop markers, keep everything else.
 opaque :: Search -> Search
@@ -785,7 +818,8 @@ copyAttributed st source target =
       mapping=IM.fromList(zip ids [ssFresh st..])
       rename t=case t of Var v->Var(IM.findWithDefault v v mapping); Compound f xs->Compound f(map rename xs); _->t
       attributes=Map.fromList [((mapping IM.! v,m),rename(deepWalk(subst st)attr)) | ((v,m),attr)<-Map.toList(ssAttributes st),IM.member v mapping]
-      copied=st{ssFresh=ssFresh st+length ids,ssAttributes=Map.union attributes(ssAttributes st)}
+      storeWithWatch=foldl' (flip watchAttrVar) (ssStore st) [w | ((w,_),_) <- Map.toList attributes]
+      copied=st{ssStore=storeWithWatch, ssFresh=ssFresh st+length ids, ssAttributes=Map.union attributes(ssAttributes st)}
   in checked copied(storeUnify(ssStore copied) target(rename value))
 
 -- | Group free goal variables, excluding template and existential variables.
@@ -895,13 +929,6 @@ inDomain st x r =
                in checked st (addDomains targets l h (ssStore st))
         other -> [BranchError (TypeError "range (Lo..Hi)" other)]
 
-allDifferent :: SolverState -> Term -> Search
-allDifferent st l =
-  let s = subst st
-      (xs, rest) = unfoldCons (deepWalk s l)
-   in case rest of
-        Just _ -> [BranchError (InstantiationError (deepWalk s l))]
-        Nothing -> checked st (addAllDifferent xs (ssStore st))
 
 -- | A Boolean view of an integer constraint. Posting it does not execute a
 -- goal or enumerate alternatives: both the relation and its truth value are
@@ -1024,17 +1051,21 @@ callPred env fuel st goal = case functorOf goal of
           goalN = normArithArgs (predEvalArgs p) s goal
           args = case goalN of Compound _ as -> as; _ -> []
           argsW = map (deepWalk s) args
-       in case Contracts.selectSignature key p argsW of
+          sigCheck =
+            if null (predDecls p)
+              then Right Nothing
+              else Contracts.selectSignature key p argsW
+       in case sigCheck of
             Left err -> [BranchError err]
             Right msig ->
               let raw =
                     if predIsTabled (envProg env) p
                       then evalTabled env fuel st p goalN
-                      else evalClauses env fuel st p goalN argsW
+                      else evalClauses env fuel st p goalN args argsW
                   withOut = case msig of
                     Just sig -> checkOutputs key sig args raw
                     Nothing -> raw
-               in applyDeterminism key p msig argsW withOut
+               in applyDeterminism key p msig s args withOut
 
 -- | After the call: output arguments must be ground and every argument must
 -- match its declared sort.
@@ -1050,15 +1081,19 @@ checkOutputs key sig args = map check
     check item = item
 
 -- | Enforce declared determinism, or commit on soundly inferred semidet.
-applyDeterminism :: PredKey -> Pred -> Maybe Signature -> [Term] -> Search -> Search
-applyDeterminism key p msig argsW items = case msig of
+applyDeterminism :: PredKey -> Pred -> Maybe Signature -> Subst -> [Term] -> Search -> Search
+applyDeterminism key p msig s args items = case msig of
   Just sig -> case sigDet sig of
     Det -> requireOne Det (commitFirst items)
     Semidet -> commitFirst items
     Multi -> requireOne Multi items
     Nondet -> items
   Nothing ->
-    if Contracts.commitsAfterSuccess p Nothing argsW then commitFirst items else items
+    let inf = predInferred p
+        commits =
+          sigDet inf == Semidet
+            && all (\i -> i < length args && isGround s (args !! i)) (sigSwitch inf)
+     in if commits then commitFirst items else items
   where
     requireOne d xs =
       let hasFound = any isFound xs
@@ -1067,11 +1102,12 @@ applyDeterminism key p msig argsW items = case msig of
     isFound _ = False
 
 -- | Try the (indexed) candidate clauses of a predicate.
-evalClauses :: Env -> Int -> SolverState -> Pred -> Term -> [Term] -> Search
-evalClauses env fuel st p goalN argsW
+evalClauses :: Env -> Int -> SolverState -> Pred -> Term -> [Term] -> [Term] -> Search
+evalClauses env fuel st p goalN args argsW
   | fuel <= 0 = [BranchExhausted]
   | otherwise =
-      let keys = if predIsIndexed (envProg env) p then map indexKey argsW else []
+      let s = subst st
+          keys = if predIsIndexed (envProg env) p then map (indexKey . walk s) args else []
           cands = candidateClauses p keys
           base = ssFresh st
           attempt ci =
@@ -1231,7 +1267,7 @@ subgoalModel env fuel st0 leader = attempt Set.empty
       let stK = (initialState (length (nub (termVarIds key)))) {ssTables = done, ssDynamic = ssDynamic st0}
           envK = env {envWfs = Wfs mode 0 Map.empty certain possible (Just table)}
           items = case functorOf key >>= \k -> lookupPredOrDefault k (envProg env) of
-            Just p -> evalClauses envK fuel stK p key (case key of Compound _ as -> as; _ -> [])
+            Just p -> let ks = case key of Compound _ as -> as; _ -> [] in evalClauses envK fuel stK p key ks ks
             Nothing -> []
           extracted =
             [ ((answer, length vs), bad)
@@ -1267,7 +1303,7 @@ subgoalModel env fuel st0 leader = attempt Set.empty
 -- constraints, fall back to plain evaluation.
 evalTabled :: Env -> Int -> SolverState -> Pred -> Term -> Search
 evalTabled env fuel st0 p goal
-  | any (isConstrained store0) callVars || any (\((v,_),_)->v `elem` callVars) (Map.toList(ssAttributes st0)) = plain st0
+  | any (isConstrained store0) callVars || any (`IS.member` stAttrVars store0) callVars = plain st0
   | otherwise = case Map.lookup callKey (ssTables st0) of
       Just te | teComplete te -> [BranchExhausted | teTruncated te] ++ consumeComplete st0
       found -> case (wTable wfs, found) of
@@ -1281,7 +1317,7 @@ evalTabled env fuel st0 p goal
     s0 = stSubst store0
     (callKey, callVars) = canonicalize s0 goal
     argsW = case deepWalk s0 goal of Compound _ as -> as; _ -> []
-    plain st = evalClauses env fuel st p goal argsW
+    plain st = evalClauses env fuel st p goal argsW argsW
 
     -- A delta is sound only when removing an old derivation cannot change a
     -- later call's behaviour. Keep the initial fast path deliberately narrow:
@@ -1408,7 +1444,7 @@ evalTabled env fuel st0 p goal
                    in if fuel <= 0 then [BranchExhausted] else
                         consumeMarkers base' (alts
                           [tryClause envR fuel st1 base' goal (predClauses p IM.! ci) | ci <- recursive])
-                _ -> evalClauses envR fuel st1 p goal argsW
+                _ -> evalClauses envR fuel st1 p goal argsW argsW
               founds = [stf | Found stf <- items]
               extracted = map extract founds
               unsafe = any (\(_, _, bad) -> bad) extracted

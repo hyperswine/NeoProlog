@@ -35,11 +35,17 @@ module Infera.CLP
     addDomain,
     addDomains,
     addAllDifferent,
+    globalConstraintArity,
+    globalConstraintNames,
+    addGlobal,
     addReified,
     propagate,
     isConstrained,
     domainOf,
     storeWalk,
+    watchAttrVar,
+    unwatchAttrVar,
+    drainPendingAttrs,
     -- * Single-step reducer for the mutable scheduler's complex slow path
     ReductionOutcome (..),
     Reduced (..),
@@ -54,7 +60,7 @@ import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
 import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
-import Data.List (foldl')
+import Data.List (foldl', sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -192,8 +198,8 @@ data Constraint
     CNonLinear !Rel Term Term
   | -- | general disequality of terms
     CDiseq Term Term
-  | -- | Integer expressions whose values must be pairwise different.
-    CAllDifferent [Term]
+  | -- | A registered global constraint.
+    CGlobal !String [Term]
   | -- | A Boolean truth value for an integer relation.
     CReified !Rel Term Term Term
   deriving (Eq, Show)
@@ -202,7 +208,7 @@ constraintVars :: Constraint -> [VarId]
 constraintVars (CLinear _ le) = IM.keys (leCoefs le)
 constraintVars (CNonLinear _ a b) = termVars a ++ termVars b
 constraintVars (CDiseq a b) = termVars a ++ termVars b
-constraintVars (CAllDifferent ts) = concatMap termVars ts
+constraintVars (CGlobal _ ts) = concatMap termVars ts
 constraintVars (CReified _ a b truth) = termVars a ++ termVars b ++ termVars truth
 
 relName :: Rel -> String
@@ -214,7 +220,7 @@ relName RelLe = "fd_le"
 constraintTerm :: Constraint -> Term
 constraintTerm (CNonLinear rel a b) = Compound (relName rel) [a, b]
 constraintTerm (CDiseq a b) = Compound "neq" [a, b]
-constraintTerm (CAllDifferent ts) = Compound "all_different" [mkList ts Nothing]
+constraintTerm (CGlobal name ts) = Compound name ts
 constraintTerm (CReified rel a b truth) = Compound "reify" [Compound (relName rel) [a, b], truth]
 constraintTerm (CLinear rel (LinExpr coefs k)) =
   let terms = [t | t@(_, c) <- IM.toList coefs, c > 0] ++ [t | t@(_, c) <- IM.toList coefs, c < 0]
@@ -276,12 +282,14 @@ data Store = Store
     stPending :: !IntSet,
     stDirtyVars :: !IntSet,
     stNextConstraint :: !Int,
-    stConstraintCount :: !Int
+    stConstraintCount :: !Int,
+    stAttrVars :: !IntSet,
+    stPendingAttrs :: ![VarId]
   }
   deriving (Eq, Show)
 
 emptyStore :: Store
-emptyStore = Store emptySubst IM.empty [] IS.empty IM.empty IM.empty IS.empty IS.empty 0 0
+emptyStore = Store emptySubst IM.empty [] IS.empty IM.empty IM.empty IS.empty IS.empty 0 0 IS.empty []
 
 type Checked a = Either SolveError (Maybe a)
 
@@ -293,6 +301,26 @@ isConstrained st v = IS.member v (stWatched st)
 
 domainOf :: Store -> VarId -> Maybe Domain
 domainOf st v = IM.lookup v (stDomains st)
+
+watchAttrVar :: VarId -> Store -> Store
+watchAttrVar v st = st {stAttrVars = IS.insert v (stAttrVars st)}
+
+unwatchAttrVar :: VarId -> Store -> Store
+unwatchAttrVar v st = st {stAttrVars = IS.delete v (stAttrVars st)}
+
+drainPendingAttrs :: Store -> ([VarId], Store)
+drainPendingAttrs st
+  | null (stPendingAttrs st) = ([], st)
+  | otherwise = (stPendingAttrs st, st {stPendingAttrs = []})
+
+noteBoundAttrs :: [VarId] -> Store -> Store
+noteBoundAttrs bound st
+  | IS.null (stAttrVars st) = st
+  | otherwise =
+      let hit = filter (`IS.member` stAttrVars st) bound
+       in if null hit
+            then st
+            else st {stPendingAttrs = hit ++ stPendingAttrs st}
 
 watch :: [VarId] -> Store -> Store
 watch vs st = st {stWatched = foldl' (flip IS.insert) (stWatched st) vs}
@@ -342,7 +370,7 @@ storeUnify :: Store -> Term -> Term -> Checked Store
 storeUnify st a b = case unify (stSubst st) a b of
   Nothing -> Right Nothing
   Just (s', bound) ->
-    let st' = st {stSubst = s'}
+    let st' = noteBoundAttrs bound st {stSubst = s'}
      in if any (isConstrained st) bound
           then runPropagation (markDirty bound st')
           else Right (Just st')
@@ -357,7 +385,7 @@ applyBindings changes st =
   let bound = map fst changes
       substitution = foldl' (\s (variable, term) -> IM.insert variable term s)
         (stSubst st) changes
-      updated = st {stSubst = substitution}
+      updated = noteBoundAttrs bound st {stSubst = substitution}
    in if any (isConstrained st) bound
         then runPropagation (markDirty bound updated)
         else Right (Just updated)
@@ -391,20 +419,35 @@ nonInteger t = case t of
 addDiseq :: Term -> Term -> Store -> Checked Store
 addDiseq a b st = runPropagation (post (CDiseq (storeWalk st a) (storeWalk st b)) st)
 
+data GlobalSpec = GlobalSpec
+  { gsArity :: !Int,
+    gsPost :: [Term] -> Store -> Checked Store,
+    gsReduce :: Store -> [Term] -> Either SolveError Reduced
+  }
+
+globalConstraints :: Map.Map String GlobalSpec
+globalConstraints =
+  Map.fromList
+    [ ("all_different", GlobalSpec 1 postAllDifferent reduceAllDifferentArg),
+      ("std_native_clpz_all_different", GlobalSpec 1 postAllDifferent reduceAllDifferentArg),
+      ("std_native_clpz_sum", GlobalSpec 2 postSum reduceSum),
+      ("std_native_clpz_element", GlobalSpec 3 postElement reduceElement),
+      ("std_native_clpz_cumulative", GlobalSpec 2 postCumulative reduceCumulative)
+    ]
+
+globalConstraintArity :: String -> Maybe Int
+globalConstraintArity name = gsArity <$> Map.lookup name globalConstraints
+
+globalConstraintNames :: [String]
+globalConstraintNames = Map.keys globalConstraints
+
+addGlobal :: String -> [Term] -> Store -> Checked Store
+addGlobal name args st = case Map.lookup name globalConstraints of
+  Just spec | length args == gsArity spec -> gsPost spec args st
+  _ -> Right Nothing
+
 addAllDifferent :: [Term] -> Store -> Checked Store
-addAllDifferent terms st
-  | length ts <= 1 = Right (Just st)
-  | all integerItem ts = runPropagation (post (CAllDifferent ts) st)
-  | otherwise = foldChecked (\s (a, b) -> addRelation RelNe a b s) st pairs
-  where
-    ts = map (storeWalk st) terms
-    integerItem (Var _) = True
-    integerItem t = case evalIntExpr emptySubst t of
-      Right (Just _) -> True
-      _ -> False
-    -- Unsupported or still-symbolic expression lists keep the original
-    -- pairwise posting order, delayed errors, and residual representation.
-    pairs = [(a, b) | (i, a) <- zip [0 :: Int ..] ts, b <- drop (i + 1) ts]
+addAllDifferent terms = addGlobal "all_different" [mkList terms Nothing]
 
 addReified :: Rel -> Term -> Term -> Term -> Store -> Checked Store
 addReified rel a b truth st
@@ -528,7 +571,7 @@ settleDirty st
                         then Right Nothing
                         else Right (Just (putDomain w d' (removeDomain v acc)))
               | Just n <- domainSingleton d ->
-                  Right (Just (removeDomain v acc {stSubst = IM.insert v (IntLit n) (stSubst acc)}))
+                  Right (Just (removeDomain v (noteBoundAttrs [v] acc {stSubst = IM.insert v (IntLit n) (stSubst acc)})))
               | otherwise -> Right (Just acc)
             other -> Left (CLPTypeError other)
 
@@ -538,7 +581,7 @@ data Reduced = ReducedFail | ReducedOK ReductionOutcome Store
 
 reduce :: Store -> Constraint -> Either SolveError Reduced
 reduce st c = case c of
-  CAllDifferent ts -> reduceAllDifferent st ts
+  CGlobal name ts -> reduceGlobal st name ts
   CReified rel a b truth -> reduceReified st rel a b truth
   CDiseq a b ->
     let a' = storeWalk st a
@@ -845,7 +888,323 @@ excludeInterval st v lo hi
             | otherwise = d0
        in if domainEmpty d then Nothing else Just (if d == d0 then st else putDomain v d st)
 
+-- ─── GLOBAL CONSTRAINTS ────────────────────────────────────────────────────
+
+reduceGlobal :: Store -> String -> [Term] -> Either SolveError Reduced
+reduceGlobal st name ts = case Map.lookup name globalConstraints of
+  Just spec | length ts == gsArity spec -> gsReduce spec st ts
+  _ -> Right (ReducedOK Drop st)
+
+unfoldProperList :: Store -> Term -> Either SolveError [Term]
+unfoldProperList st t =
+  let walked = storeWalk st t
+   in case unfoldCons walked of
+        (xs, Nothing) -> Right xs
+        (_, Just _) -> Left (InstantiationError walked)
+
+termDomain :: Store -> Term -> Domain
+termDomain st t = case storeWalk st t of
+  IntLit n -> Domain (Fin n) (Fin n) Set.empty
+  Var v -> getDomain st v
+  other -> case linearize (stSubst st) other of
+    Just le -> let (lo, hi) = linearBounds st le in normDomain (Domain lo hi Set.empty)
+    Nothing -> case evalIntExpr (stSubst st) other of
+      Right (Just n) -> Domain (Fin n) (Fin n) Set.empty
+      _ -> fullDomain
+
+restrictExpr :: Store -> Term -> Bound -> Bound -> Checked Store
+restrictExpr st t lo hi = case storeWalk st t of
+  IntLit n
+    | domainMember n (normDomain (Domain lo hi Set.empty)) -> Right (Just st)
+    | otherwise -> Right Nothing
+  Var v -> restrictTerm (Var v) lo hi st
+  other -> case linearize (stSubst st) other of
+    Just le -> Right (constrainBounds st le lo hi)
+    Nothing
+      | isGroundTerm other -> do
+          mv <- evalIntExpr emptySubst other
+          pure $ case mv of
+            Just n -> if domainMember n (normDomain (Domain lo hi Set.empty)) then Just st else Nothing
+            Nothing -> Just st
+      | otherwise -> Right (Just st)
+
+restrictExprDom :: Store -> Term -> Domain -> Checked Store
+restrictExprDom st t dom
+  | domainEmpty dom = Right Nothing
+  | otherwise = case storeWalk st t of
+      IntLit n
+        | domainMember n dom -> Right (Just st)
+        | otherwise -> Right Nothing
+      Var v ->
+        let d0 = getDomain st v
+            d = intersectDomain d0 dom
+         in if domainEmpty d then Right Nothing else Right (Just (if d == d0 then st else putDomain v d st))
+      other -> restrictExpr st other (domLo dom) (domHi dom)
+
+-- ─── GLOBAL SUM ─────────────────────────────────────────────────────────────
+
+postSum :: [Term] -> Store -> Checked Store
+postSum [xsTerm, total] st = do
+  xs <- unfoldProperList st xsTerm
+  let xs' = map (storeWalk st) xs
+      total' = storeWalk st total
+  case foldr ((<|>) . nonInteger) (nonInteger total') xs' of
+    Just bad -> Left (CLPTypeError bad)
+    Nothing ->
+      let sumExpr = case xs' of
+            [] -> IntLit 0
+            (x : rest) -> foldl' (\acc y -> Compound "plus" [acc, y]) x rest
+       in addRelation RelEq sumExpr total' st
+postSum _ _ = Right Nothing
+
+reduceSum :: Store -> [Term] -> Either SolveError Reduced
+reduceSum st _ = Right (ReducedOK Drop st)
+
+-- ─── GLOBAL ELEMENT (1-BASED) ───────────────────────────────────────────────
+
+postElement :: [Term] -> Store -> Checked Store
+postElement [idx, xsTerm, val] st = do
+  xs <- unfoldProperList st xsTerm
+  let idx' = storeWalk st idx
+      xs' = map (storeWalk st) xs
+      val' = storeWalk st val
+  case foldr ((<|>) . nonInteger) (nonInteger idx' <|> nonInteger val') xs' of
+    Just bad -> Left (CLPTypeError bad)
+    Nothing
+      | null xs' -> Right Nothing
+      | otherwise -> do
+          st1 <- restrictExpr st idx' (Fin 1) (Fin (fromIntegral (length xs')))
+          case st1 of
+            Nothing -> Right Nothing
+            Just s1 -> runPropagation (post (CGlobal "std_native_clpz_element" [idx', mkList xs' Nothing, val']) s1)
+postElement _ _ = Right Nothing
+
+reduceElement :: Store -> [Term] -> Either SolveError Reduced
+reduceElement st [idx, xsTerm, val] = do
+  xs <- unfoldProperList st xsTerm
+  let idx' = storeWalk st idx
+      xs' = map (storeWalk st) xs
+      val' = storeWalk st val
+      n = fromIntegral (length xs') :: Integer
+  case foldr ((<|>) . nonInteger) (nonInteger idx' <|> nonInteger val') xs' of
+    Just bad -> Left (CLPTypeError bad)
+    Nothing
+      | null xs' -> Right ReducedFail
+      | otherwise -> do
+          m1 <- restrictExpr st idx' (Fin 1) (Fin n)
+          case m1 of
+            Nothing -> Right ReducedFail
+            Just st1 ->
+              let idxDom = termDomain st1 idx'
+                  valDom = termDomain st1 val'
+                  cands = [k | k <- [1 .. n], domainMember k idxDom]
+                  surviving =
+                    [ (k, dk)
+                    | k <- cands,
+                      let dk = termDomain st1 (xs' !! fromIntegral (k - 1)),
+                      not (domainEmpty (intersectDomain dk valDom))
+                    ]
+               in case surviving of
+                    [] -> Right ReducedFail
+                    ((sMin, d0) : restSurv) -> do
+                      let sKeys = map fst surviving
+                          sMax = foldl' (\_ (k, _) -> k) sMin restSurv
+                          sSet = Set.fromList sKeys
+                          idxHoles = Set.fromList [k | k <- [sMin .. sMax], not (Set.member k sSet)]
+                          narrowIdxDom = normDomain (Domain (Fin sMin) (Fin sMax) idxHoles)
+                      m2 <- restrictExprDom st1 idx' narrowIdxDom
+                      case m2 of
+                        Nothing -> Right ReducedFail
+                        Just st2 -> do
+                          let uLo = foldl' (\a (_, d) -> min a (domLo d)) (domLo d0) restSurv
+                              uHi = foldl' (\a (_, d) -> max a (domHi d)) (domHi d0) restSurv
+                              narrowValDom = case (uLo, uHi) of
+                                (Fin lo, Fin hi) | hi - lo <= 4096 ->
+                                  case traverse (domainValues . snd) surviving of
+                                    Just valLists ->
+                                      let uVals = Set.unions (map Set.fromList valLists)
+                                          uHoles = Set.fromList [v | v <- [lo .. hi], not (Set.member v uVals)]
+                                       in normDomain (Domain (Fin lo) (Fin hi) uHoles)
+                                    Nothing -> normDomain (Domain uLo uHi Set.empty)
+                                _ -> normDomain (Domain uLo uHi Set.empty)
+                          m3 <- restrictExprDom st2 val' narrowValDom
+                          case m3 of
+                            Nothing -> Right ReducedFail
+                            Just st3 -> case surviving of
+                              [(k, _)] ->
+                                let xk = xs' !! fromIntegral (k - 1)
+                                    st4 = case storeWalk st3 idx' of
+                                      IntLit _ -> st3
+                                      Var v | domainSingleton (getDomain st3 v) == Just k -> st3
+                                      other -> post (relation st3 RelEq other (IntLit k)) st3
+                                    st5 = post (relation st4 RelEq xk val') st4
+                                 in Right (ReducedOK Drop st5)
+                              _ ->
+                                let kept = CGlobal "std_native_clpz_element" [storeWalk st3 idx', mkList (map (storeWalk st3) xs') Nothing, storeWalk st3 val']
+                                 in Right (ReducedOK (Keep kept) st3)
+reduceElement st _ = Right (ReducedOK Drop st)
+
+-- ─── GLOBAL CUMULATIVE (TIMETABLE) ──────────────────────────────────────────
+
+parseTask :: Term -> Either SolveError (Term, Term, Term)
+parseTask (Compound "task" [s, d, u]) = Right (s, d, u)
+parseTask other = Left (TypeError "task(Start, Duration, Use)" other)
+
+postCumulative :: [Term] -> Store -> Checked Store
+postCumulative [tasksTerm, limit] st = do
+  rawTasks <- unfoldProperList st tasksTerm
+  tasks <- mapM (parseTask . storeWalk st) rawTasks
+  let limit' = storeWalk st limit
+      taskTerms = concatMap (\(s, d, u) -> [s, d, u]) tasks
+  case foldr ((<|>) . nonInteger) (nonInteger limit') taskTerms of
+    Just bad -> Left (CLPTypeError bad)
+    Nothing -> do
+      m0 <- restrictExpr st limit' (Fin 0) PosInf
+      case m0 of
+        Nothing -> Right Nothing
+        Just st0 -> do
+          m1 <- foldChecked (\acc (_, d, u) -> restrictExpr acc d (Fin 0) PosInf >>= maybe (Right Nothing) (\a -> restrictExpr a u (Fin 0) PosInf)) st0 tasks
+          case m1 of
+            Nothing -> Right Nothing
+            Just st1
+              | null tasks -> runPropagation st1
+              | otherwise ->
+                  let taskList = mkList [Compound "task" [s, d, u] | (s, d, u) <- tasks] Nothing
+                   in runPropagation (post (CGlobal "std_native_clpz_cumulative" [taskList, limit']) st1)
+postCumulative _ _ = Right Nothing
+
+buildProfile :: [(Integer, Integer, Integer)] -> [(Integer, Integer, Integer)]
+buildProfile parts = scan 0 (merge events)
+  where
+    events = sortOn fst [(t, delta) | (a, b, h) <- parts, a < b, h > 0, (t, delta) <- [(a, h), (b, negate h)]]
+    merge [] = []
+    merge ((t, d) : rest) =
+      let (same, more) = span ((== t) . fst) rest
+          total = d + sum (map snd same)
+       in (t, total) : merge more
+    scan _ [] = []
+    scan _ [_] = []
+    scan cur ((t1, d1) : rest@((t2, _) : _)) =
+      let h = cur + d1
+       in h `seq` if h > 0 && t1 < t2 then (t1, t2, h) : scan h rest else scan h rest
+
+reduceCumulative :: Store -> [Term] -> Either SolveError Reduced
+reduceCumulative st [tasksTerm, limit] = do
+  rawTasks <- unfoldProperList st tasksTerm
+  tasks <- mapM (parseTask . storeWalk st) rawTasks
+  let limit' = storeWalk st limit
+      taskTerms = concatMap (\(s, d, u) -> [s, d, u]) tasks
+  case foldr ((<|>) . nonInteger) (nonInteger limit') taskTerms of
+    Just bad -> Left (CLPTypeError bad)
+    Nothing -> do
+      m0 <- restrictExpr st limit' (Fin 0) PosInf
+      case m0 of
+        Nothing -> Right ReducedFail
+        Just st0 -> do
+          m1 <- foldChecked (\acc (_, d, u) -> restrictExpr acc d (Fin 0) PosInf >>= maybe (Right Nothing) (\a -> restrictExpr a u (Fin 0) PosInf)) st0 tasks
+          case m1 of
+            Nothing -> Right ReducedFail
+            Just st1
+              | null tasks -> Right (ReducedOK Drop st1)
+              | otherwise -> do
+                  -- Check per-task demand vs limit and tighten limit >= uLo, u <= lHi when dLo > 0.
+                  m2 <- foldChecked checkTask st1 tasks
+                  case m2 of
+                    Nothing -> Right ReducedFail
+                    Just st2 -> do
+                      let indexed = zip [0 :: Int ..] tasks
+                          compulsoryOf (_, (s, d, u)) =
+                            let sd = termDomain st2 s
+                                dd = termDomain st2 d
+                                ud = termDomain st2 u
+                             in case (domLo sd, domHi sd, domLo dd, domLo ud) of
+                                  (Fin est, Fin lst, Fin dMin, Fin uMin)
+                                    | dMin > 0 && uMin > 0 && lst < est + dMin -> Just (lst, est + dMin, uMin)
+                                  _ -> Nothing
+                          indexedParts = [(i, compulsoryOf entry) | entry@(i, _) <- indexed]
+                          fullProf = buildProfile [cp | (_, Just cp) <- indexedParts]
+                          peak = foldl' max 0 [h | (_, _, h) <- fullProf]
+                      m3 <- restrictExpr st2 limit' (Fin peak) PosInf
+                      case m3 of
+                        Nothing -> Right ReducedFail
+                        Just st3 -> do
+                          let lHi3 = domHi (termDomain st3 limit')
+                              pruneTask acc (j, (s, d, u)) =
+                                let dd = termDomain acc d
+                                    ud = termDomain acc u
+                                 in case (domLo dd, domLo ud) of
+                                      (Fin dMin, Fin uMin) | dMin > 0 && uMin > 0 ->
+                                        let profOther = buildProfile [cp | (i, Just cp) <- indexedParts, i /= j]
+                                            blocked = [(a - dMin + 1, b - 1) | (a, b, h) <- profOther, Fin (h + uMin) > lHi3]
+                                         in foldChecked (excludeStart s) acc blocked
+                                      _ -> Right (Just acc)
+                              excludeStart s acc (lo, hi)
+                                | lo > hi = Right (Just acc)
+                                | otherwise = case storeWalk acc s of
+                                    Var sj -> Right (excludeInterval acc sj lo hi)
+                                    IntLit k -> Right (if k >= lo && k <= hi then Nothing else Just acc)
+                                    other -> case linearize (stSubst acc) other of
+                                      Just le ->
+                                        let (sLo, sHi) = linearBounds acc le
+                                         in if sLo >= Fin lo && sHi <= Fin hi
+                                              then Right Nothing
+                                              else if sLo >= Fin lo && sLo <= Fin hi
+                                                then Right (constrainBounds acc le (Fin (hi + 1)) PosInf)
+                                                else if sHi >= Fin lo && sHi <= Fin hi
+                                                  then Right (constrainBounds acc le NegInf (Fin (lo - 1)))
+                                                  else Right (Just acc)
+                                      Nothing -> Right (Just acc)
+                          m4 <- foldChecked pruneTask st3 indexed
+                          case m4 of
+                            Nothing -> Right ReducedFail
+                            Just st4 ->
+                              let isIntLit (IntLit _) = True
+                                  isIntLit _ = False
+                                  limit4 = storeWalk st4 limit'
+                                  tasks4 = [(storeWalk st4 s, storeWalk st4 d, storeWalk st4 u) | (s, d, u) <- tasks]
+                                  allGround = isIntLit limit4 && all (\(s, d, u) -> isIntLit s && isIntLit d && isIntLit u) tasks4
+                               in if allGround
+                                    then Right (ReducedOK Drop st4)
+                                    else
+                                      let kept = CGlobal "std_native_clpz_cumulative" [mkList [Compound "task" [s, d, u] | (s, d, u) <- tasks4] Nothing, limit4]
+                                       in Right (ReducedOK (Keep kept) st4)
+  where
+    checkTask acc (_, d, u) =
+      let dd = termDomain acc d
+          ud = termDomain acc u
+          lHi = domHi (termDomain acc limit)
+       in if domHi dd < Fin 0 || domHi ud < Fin 0 || lHi < Fin 0
+            then Right Nothing
+            else if domLo dd > Fin 0
+              then restrictExpr acc limit (domLo ud) PosInf >>= maybe (Right Nothing) (\a -> restrictExpr a u NegInf lHi)
+              else Right (Just acc)
+reduceCumulative st _ = Right (ReducedOK Drop st)
+
 -- ─── GLOBAL ALL-DIFFERENT ───────────────────────────────────────────────────
+
+postAllDifferent :: [Term] -> Store -> Checked Store
+postAllDifferent [listTerm] st = case unfoldCons (storeWalk st listTerm) of
+  (terms, Nothing) ->
+    let ts = map (storeWalk st) terms
+        integerItem (Var _) = True
+        integerItem t = case evalIntExpr emptySubst t of
+          Right (Just _) -> True
+          _ -> False
+        pairs = [(a, b) | (i, a) <- zip [0 :: Int ..] ts, b <- drop (i + 1) ts]
+     in if length ts <= 1
+          then Right (Just st)
+          else
+            if all integerItem ts
+              then runPropagation (post (CGlobal "all_different" [mkList ts Nothing]) st)
+              else foldChecked (\s (a, b) -> addRelation RelNe a b s) st pairs
+  (_, Just _) -> Left (InstantiationError (storeWalk st listTerm))
+postAllDifferent _ _ = Right Nothing
+
+reduceAllDifferentArg :: Store -> [Term] -> Either SolveError Reduced
+reduceAllDifferentArg st [listTerm] = case unfoldCons (storeWalk st listTerm) of
+  (terms, Nothing) -> reduceAllDifferent st terms
+  (_, Just _) -> Left (InstantiationError (storeWalk st listTerm))
+reduceAllDifferentArg st _ = Right (ReducedOK Drop st)
 
 reduceAllDifferent :: Store -> [Term] -> Either SolveError Reduced
 reduceAllDifferent st terms | length terms <= 1 = Right (ReducedOK Drop st)
@@ -862,7 +1221,7 @@ reduceAllDifferent st terms = do
             then Right ReducedFail
             else case removeFixed fixed st vars >>= hallIntervals vars >>= matchingPrune vars of
               Nothing -> Right ReducedFail
-              Just st' -> Right (ReducedOK (if null vars then Drop else Keep (CAllDifferent ts)) st')
+              Just st' -> Right (ReducedOK (if null vars then Drop else Keep (CGlobal "all_different" [mkList ts Nothing])) st')
   where
     -- Preserve arithmetic-expression support of the old pairwise definition.
     classify (Var v) = Just (Left v)

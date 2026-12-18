@@ -12,12 +12,13 @@ import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust)
 import Infera.Error (removedName, showPredKey, unknownPredicateMessage)
 import Infera.Arith (arithOps, evalArithSafe)
+import Infera.CLP (globalConstraintArity)
 import Infera.Effects (effectKeys, effectViolations, pureQueryMessage, surfaceEffectIn)
 import Infera.Infer (builtinDet)
 import Infera.Module (builtinClash, hasOldExtension, loadLocatedFile, loadLocatedWithSources, oldExtensionMessage)
 import Infera.Infer (inferProgram, groundDependencies)
 import Infera.Program
-import Infera.Stratification (negativeCycles)
+import Infera.Stratification (attributeTrigger, negativeCycles)
 import Infera.Purity (clauseViolations, describeViolation, effectfulPredicates)
 import Infera.Termination (Verdict (..), CallSite (..), callSites, renderVerdict, verdictStatus, verdicts)
 import qualified Data.Set as Set
@@ -114,6 +115,7 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
   | (key,msg) <- effectViolations prog]
   ++ recursionDiagnostics
   ++ wellFoundedDiagnostics
+  ++ attributeRoutingDiagnostics
   where
     prog = buildProgram (map locatedItem items)
     -- Once per file, imported files included: each has to be renamed.
@@ -153,6 +155,19 @@ diagnoseWith (Analysis inferred found) items = oldExtensions ++ concatMap inspec
                  loc : _ -> loc
                  [] -> SourceSpan "<program>" 1 1 1 2
          ]
+    attributeRoutingDiagnostics =
+      let queryEntries = [(locatedSpan item, queryGoals q) | item <- items, visible (locatedSpan item), TLQuery q <- [locatedItem item]]
+          entryPoints =
+            if not (null queryEntries)
+              then queryEntries
+              else [(recursiveLocation ("main", 0), [Atom "main"]) | isJust (lookupPred ("main", 0) inferred)]
+          triggered = [(loc, trig) | (loc, gs) <- entryPoints, Just trig <- [attributeTrigger inferred gs]]
+       in case triggered of
+            (loc, trig) : _ ->
+              [ Diagnostic loc Information "attributes-reference-engine"
+                  ("This program reaches attributed variables (via " ++ trig ++ "), so it runs on the reference engine, which is slower than the other engines")
+              ]
+            [] -> []
     -- Inferred graph facts and modes support both recursion and performance diagnostics.
     sites = callSites builtinDet (groundDependencies inferred) siteProgram found
     queryKey = ("$termination-query", 0)
@@ -403,10 +418,12 @@ labeledVariables s t = case labelArgument (deepWalk s t) of
     scalar _ = False
 
 isConstraint :: Term -> Bool
-isConstraint (Compound f args) = (f, length args) `elem`
-  [("in", 2), ("int_eq", 2), ("fd_ne", 2), ("fd_le", 2), ("fd_lt", 2),
-   ("fd_ge", 2), ("fd_gt", 2), ("neq", 2), ("all_different", 1),
-   ("reify", 2)]
+isConstraint (Compound f args) =
+  globalConstraintArity f == Just (length args)
+    || (f, length args) `elem`
+         [("in", 2), ("int_eq", 2), ("fd_ne", 2), ("fd_le", 2), ("fd_lt", 2),
+          ("fd_ge", 2), ("fd_gt", 2), ("neq", 2), ("reify", 2),
+          ("clpz.sum", 2), ("clpz.element", 3), ("clpz.cumulative", 2), ("clpz.all_different", 1)]
 isConstraint _ = False
 
 data LabelPrefix = LabelPrefix
