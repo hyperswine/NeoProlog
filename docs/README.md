@@ -111,3 +111,4 @@ engine design notes, before 2026-10-24.
 | 2026-12-17 | [CLPB](2026-12-17-CLPB.md) | proposal: `std/bdd`, decision diagrams as values, then `std/clpb` with `sat`, `taut` and counting; prototype sizes and times |
 | 2026-12-17 | [DELIMITED-CONTROL](2026-12-17-DELIMITED-CONTROL.md) | proposal: `reset` and `shift`, their rules with effects, tabling and cut; a library first, engine support only on evidence |
 | 2026-12-17 | [V3-PLAN](2026-12-17-V3-PLAN.md) | plan: Infera 3.0 as a black-box tool: what is frozen, breaking changes with replacements, the features it includes, MIT, `.infera`, the repository rename, order and release criteria |
+| 2026-12-17 | [REFERENCE-INTERPRETER-INTENT](2026-12-17-REFERENCE-INTERPRETER-INTENT.md) | intent: private reference interpreter for parity tests and explicit diagnostic replay; gates for removing normal execution fallback |
