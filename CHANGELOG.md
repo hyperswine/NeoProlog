@@ -113,6 +113,21 @@ Releases before 3.0 are described on
 - `check --json` reports `tabled` for each predicate. The tabling rule is
   written down in the README and frozen for 3.x.
 
+- Attributed variables run on the fast Core engine, and CLP(Z) is an
+  attribute module: `get_attr V clpz D` reads a domain, and a library may
+  define `domain_hook` to hear when CLP(Z) narrows one of its variables.
+- `std/clpz`: the global constraints `sum`, `element` and `cumulative`, with
+  `all_different`, on native propagators.
+- `std/bdd`: reduced ordered binary decision diagrams as plain values,
+  with model counts and weights.
+- `std/clpb`: Boolean constraints (`sat`, `taut`, `sat_count`, `bool_label`).
+- `std/clpq`: exact linear constraints over the rationals (`lin`,
+  `lin_entailed`, `lin_min`, `lin_max`, `rat_float`), with answers projected
+  onto the query's variables.
+- `std/delimited`: `reset`, `shift`, `resume` and `run` for pure code.
+- Examples `mortgage`, `blending` and `circuit_equiv`; `job_shop`,
+  `timetable` and `probabilistic` use the new libraries.
+
 - `scripts/convert-to-3.py` converts 2.x programs: extensions, imports and
   qualified names, aliases for imported standard names, removed names, and
   `unsafe` split into `partial` and `unsafe` as `infera check` reports them.

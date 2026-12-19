@@ -187,7 +187,7 @@ Sockets/stdin examples: [wc](examples/wc.infera), [http_hello](examples/http_hel
 
 ## Standard modules
 `std/list`, `std/order`, `std/aggregate` load implicitly (the prelude) and their names are bare; `<- noprelude.` disables
-them for that file. Import the rest: `std/assoc str dcg io net os coroutine verify`. An import makes a namespace, so call
+them for that file. Import the rest: `std/assoc str dcg io net os coroutine verify clpz bdd clpb clpq delimited`. An import makes a namespace, so call
 `str.split`, `assoc.get_assoc`, `coroutine.freeze`, or write `freeze <- alias coroutine.freeze.` once and then `freeze`. Your own
 `append` replaces the name in your file only; the library keeps calling its own, and `list.append` still reaches it.
 
@@ -216,6 +216,10 @@ are qualified heads: `boolean.attr_unify_hook`.
   variables only. Answer order follows this choice.
 - Post constraints before `label` (`perf-labeling-before-constraints`). `findall` copies each answer, every unbound variable fresh: do not thread
   constraint variables through it. Constrained calls are never tabled.
+- Other solvers are modules: `std/clpz` (`sum`, `element`, `cumulative`), `std/clpb` (`sat`, `taut`, `sat_count`,
+  `bool_label`), `std/clpq` (`lin`, `lin_min`, `lin_max`; values are integers or `rat N D`), `std/bdd`, `std/delimited`
+  (`reset`, `shift`, `resume`). Call them qualified: `clpz.sum Xs 12`, `clpq.lin (X + Y = 3)`.
+- `get_attr X clpz D` reads a CLP(Z) domain; `put_attr`/`del_attr` on `clpz` are refused.
 
 ## Other gotchas
 - Defining a builtin (`is/2`, `findall/3`, `nl` as a DCG rule, ...) is an error (`builtin-redefined`). Rename the predicate.
@@ -226,8 +230,8 @@ are qualified heads: `boolean.attr_unify_hook`.
 - Ambiguous left-recursive grammars are tabled; under `once` they still compute all parses.
 
 ## Performance
-Pure queries run on the Core engine with a JIT for eligible det/semidet predicates; tracing, attributed variables
-and negation through tabled recursion use the slower reference engine. What helps: tail recursion with accumulators, exclusive first arguments or guards
+Pure queries run on the Core engine with a JIT for eligible det/semidet predicates; attributed variables run there
+too; tracing and negation through tabled recursion use the slower reference engine. What helps: tail recursion with accumulators, exclusive first arguments or guards
 (so clauses infer `semidet`; check with `:sig`), `notable` for searches, `table` for overlapping subproblems. Environment
 switches read by the source: `INFERA_JIT=0`, `INFERA_JIT_DEBUG=1`, `INFERA_JIT_XCHECK=DIR`, `INFERA_CORE_STREAM=0`,
 and the `--max-depth N` option (only `INFERA_JIT=0` run here). Reports: [docs/2026-10-15-PERFORMANCE.md](docs/2026-10-15-PERFORMANCE.md).

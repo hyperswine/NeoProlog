@@ -393,6 +393,36 @@ its Boolean truth can constrain the other. `D #= abs Expr` propagates bounds
 when `D` and `Expr` are linear expressions, retaining the absolute-value
 relation while its sign is unknown.
 
+### Constraint libraries
+
+Further solvers are standard modules, imported like any other:
+
+```prolog
+<- import "std/clpz".     # global constraints
+<- import "std/clpb".     # Boolean constraints on 0/1 variables
+<- import "std/clpq".     # exact linear constraints over the rationals
+
+> [X, Y, Z] in 0..5, clpz.sum [X, Y, Z] 12, X #> Y, Y #> Z, label [X, Y, Z]?
+X = 5, Y = 4, Z = 3
+> clpb.sat (or A B), clpb.sat (not A), clpb.bool_label [A, B]?
+A = 0, B = 1
+> clpb.sat_count (or A (and B C)) N?
+N = 5
+```
+
+| module | predicates |
+| --- | --- |
+| `std/clpz` | `sum Xs E`, `element I Xs V` (counting from 1), `cumulative Tasks Limit` with `task Start Duration Use`, `all_different Xs` |
+| `std/bdd` | decision diagrams as values: `bdd_new`, `bdd_var`, `bdd_ite`, `bdd_formula`, `bdd_count`, `bdd_weight`, `bdd_model` |
+| `std/clpb` | `sat F`, `taut F T` (1 if `F` follows, 0 if `not F` does), `sat_count F N`, `bool_label Vs`; formulas use `and or not xor iff` |
+| `std/clpq` | `lin C` posts `= != < <= > >=` between linear expressions; `lin_entailed C`, `lin_min E V`, `lin_max E V`, `rat_float Q F`. Values are integers or `rat N D` |
+| `std/delimited` | `reset Goal Ball K`, `shift Ball`, `resume K`, `run Goal`, for pure code |
+
+CLP(Z) domains are attributes of the built-in module `clpz`: `get_attr X clpz
+D` gives `D = 1 .. 5`, and a library can define `domain_hook` to learn when
+CLP(Z) narrows one of its variables. See `examples/mortgage.infera`,
+`blending.infera` and `circuit_equiv.infera`.
+
 ### Optimisation
 
 ```prolog
@@ -477,6 +507,9 @@ results (`infera query examples/queens.infera`):
 | `job_shop.infera` | three jobs sharing a cutter and drill | precedence, reified non-overlap, minimum makespan |
 | `route_planning.infera` | courier routes with road closures and cycles | tabled reachability, simple paths, minimum travel cost |
 | `supply_packing.infera` | emergency supplies with stock, weight and money limits | bounded knapsack, integer optimization, ground accounting |
+| `mortgage.infera` | repayment, principal or balance of a loan, in any direction | exact rationals with `std/clpq` |
+| `blending.infera` | the cheapest blend that meets its requirements | linear optimisation with `std/clpq` |
+| `circuit_equiv.infera` | two 4-bit adders proved equal, and a faulty one's counterexample | Boolean constraints with `std/clpb` |
 
 The last five examples keep facts, pure models, search and DCG reports separate.
 Constraints precede labeling; negation in graph searches sees ground states.
@@ -571,10 +604,10 @@ cd lsp && npm install && npm run install-extension
 
 Normal CLI and REPL queries run on the core resolution engine: compiled head
 and body plans, tagged heap cells, argument registers, a conditional trail,
-explicit continuations and compacting collection. The reference engine, a plain
-lazy-list resolver, runs programs with attributed variables (which includes
-`std/coroutine`) or negation through tabled recursion, and traced queries. The
-tests compare the two.
+explicit continuations and compacting collection, and it handles attributed
+variables. The reference engine, a plain lazy-list resolver, runs programs
+that need the well-founded semantics (negation through tabled recursion) and
+traced queries. The tests compare the two.
 
 Start with the [documentation index](docs/README.md) or the
 [current engine guide](docs/2026-10-17-ENGINE.md). The
