@@ -435,7 +435,7 @@ solveGoalRaw env fuel st g0 =
           (Var v,Atom m) -> [Found st{ssStore=watchAttrVar v store, ssAttributes=Map.insert (v,m) value (ssAttributes st)}]
           (_,other) -> [BranchError(TypeError "unbound variable and attribute module atom" (deepWalk s other))]
         Compound "get_attr" [variable,moduleName,value] -> case (walk s variable,walk s moduleName) of
-          (Var v,Atom "clpz") -> maybe [] (\d -> checked st (storeUnify store value (domainToTerm d))) (domainOf store v)
+          (Var v,Atom "clpz") -> maybe [] (\d -> checked st (storeUnify store value (domainToTerm d))) (attributeDomain store v)
           (Var v,Atom m) -> maybe [] (\x->checked st(storeUnify store value x)) (Map.lookup(v,m)(ssAttributes st))
           _ -> []
         Compound "del_attr" [variable,moduleName] -> case (walk s variable,walk s moduleName) of
@@ -491,8 +491,8 @@ solveGoalRaw env fuel st g0 =
         Compound "fd_gt" [a, b] -> checked st (addRelation RelLe (Compound "plus" [b, IntLit 1]) a store)
         Compound "reify" [relation, truth] -> reifyRelation st relation truth
         Compound "in" [x, r] -> inDomain st x r
-        Compound "label" [l] -> labeling env st l
-        Compound "$label_min" [cost, l] -> labelMinimum st cost l
+        Compound "label" [l] -> labeling env fuel st l
+        Compound "$label_min" [cost, l] -> labelMinimum env fuel st cost l
         Compound name args | globalConstraintArity name == Just (length args) ->
           checked st (addGlobal name args store)
         -- control
@@ -544,7 +544,7 @@ solveGoalRaw env fuel st g0 =
         Compound "std_native_setof" [tmpl, g, l] -> bagOf True env fuel st tmpl g l
         -- Labeling under minimize is branch and bound: each node is cut off
         -- once its cost cannot beat the best so far, as on the Core.
-        Compound "minimize" [cost, g] | Compound "label" [l] <- walk s g -> labelMinimum st cost l
+        Compound "minimize" [cost, g] | Compound "label" [l] <- walk s g -> labelMinimum env fuel st cost l
         Compound "minimize" [cost, g] -> minimizeGoal env fuel st cost g
         -- debugging output, outside the answer: written when the goal runs
         Compound "note" [x] -> unsafePerformIO (hPutStrLn stderr ("note: " ++ showValue (deepWalk s x))) `seq` [Found st]
@@ -966,8 +966,11 @@ reifyRelation st relation truth =
         other@(Var _) -> [BranchError (InstantiationError other)]
         other -> [BranchError (TypeError "integer relation (#=, #!=, #<, #<=, #>, #>=)" other)]
 
-labeling :: Env -> SolverState -> Term -> Search
-labeling _ st0 l =
+-- Each value's attribute hooks (and domain hooks of the variables its
+-- propagation narrowed) run before the next variable is chosen, so a hook
+-- sees the bindings made so far.
+labeling :: Env -> Int -> SolverState -> Term -> Search
+labeling env fuel st0 l =
   let s = subst st0
       (xs, _) = unfoldCons (deepWalk s l)
       vars = nub (concatMap termVars xs)
@@ -992,7 +995,8 @@ labeling _ st0 l =
                             [ case storeBind store v n of
                                 Left err -> [BranchError err]
                                 Right Nothing -> []
-                                Right (Just store') -> go st {ssStore = store'} pending
+                                Right (Just store') ->
+                                  bindSearch (wakeAttributes env fuel st {ssStore = store'}) (`go` pending)
                             | n <- values
                             ]
 
@@ -1000,8 +1004,8 @@ labeling _ st0 l =
 -- bound from the incumbent; propagation can reject it before enumeration.
 -- Only finite integer variables may be labeled, and the cost must be ground
 -- at a leaf. This returns one optimum, retaining the first encountered on ties.
-labelMinimum :: SolverState -> Term -> Term -> Search
-labelMinimum st0 cost l =
+labelMinimum :: Env -> Int -> SolverState -> Term -> Term -> Search
+labelMinimum env fuel st0 cost l =
   let list = deepWalk (subst st0) l
       (xs, tailTerm) = unfoldCons list
    in case tailTerm of
@@ -1016,13 +1020,22 @@ labelMinimum st0 cost l =
     bound store best = case best of
       Nothing -> Right (Just store)
       Just (value, _) -> addRelation RelLe cost (IntLit (value - 1)) store
+    -- Attribute hooks of new bindings and narrowed domains run before the
+    -- node continues; each state they leave is explored in turn.
+    woken st k acc0 = foldl' step acc0 (wakeAttributes env fuel st)
+      where
+        step acc@(best, issues) item = case item of
+          Found ready -> k ready acc
+          BranchError err -> (best, BranchError err : issues)
+          _ -> acc
     go st vars acc@(best, issues) =
       let bounded = bound (ssStore st) best
        in case bounded of
             Left err -> (best, BranchError err : issues)
             Right Nothing -> acc
-            Right (Just store) ->
-              let candidate = st {ssStore = store}
+            Right (Just store) -> woken st {ssStore = store} (\candidate -> node candidate vars) acc
+    node candidate vars acc@(best, issues) =
+              let store = ssStore candidate
                   pending = nub [w | v <- vars, Var w <- [walk (subst candidate) (Var v)]]
                   sizes = [(v, domainOf store v >>= domainSize) | v <- pending]
                in case pending of

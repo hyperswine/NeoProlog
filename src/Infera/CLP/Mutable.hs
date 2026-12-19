@@ -9,7 +9,7 @@
 module Infera.CLP.Mutable
   ( MutableStore, Mark, new, newWithStats, freeze, replaceStore, mark, rollback,
     commit, historySize, storageSizes,
-    changesSince, watchedSince, narrowedSince, getSubst, walk, deepWalk, domainOf, watched, constraintCount,
+    changesSince, watchedSince, narrowedSince, getSubst, walk, deepWalk, domainOf, attributeDomain, watched, constraintCount,
     statistics, storeUnify, applyBindings, storeBind, addRelation, addDiseq,
     addDomain, addDomains, addAllDifferent, addGlobal, addReified, propagate,
   ) where
@@ -336,6 +336,15 @@ deepWalk ms term = do
 
 domainOf :: MutableStore -> VarId -> IO (Maybe Domain)
 domainOf ms v = do Variable _ value _ <- readVariable ms v; pure value
+
+-- | What `get_attr V clpz D` reads: the domain, or inf..sup for a variable
+-- that constraints mention but no domain has narrowed.
+attributeDomain :: MutableStore -> VarId -> IO (Maybe Domain)
+attributeDomain ms v = do
+  Variable _ value dependencies <- readVariable ms v
+  pure $ case value of
+    Nothing | not (IS.null dependencies) -> Just (Domain NegInf PosInf Set.empty)
+    _ -> value
 
 watched :: MutableStore -> IO IntSet
 watched = readIORef . watchSet

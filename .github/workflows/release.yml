@@ -50,13 +50,18 @@ jobs:
           python3 test/cli.py "$infera_binary"
           package_version="$(awk '/^version:/ { print $2 }' infera.cabal)"
           test "$("$infera_binary" --version)" = "infera $package_version"
-          # Intent: a v<version>-beta tag marks the same package version as a
-          # beta release, so strip only that suffix before comparing with
-          # infera.cabal. Any other suffix (v2.7.0-rc1, v2.7.0-beta.1) still
-          # fails the comparison, so a mistyped tag cannot publish.
+          # Intent: v<version>-alpha.N, v<version>-beta and v<version>-beta.N
+          # mark pre-releases of the same package version, so only those
+          # suffixes are stripped before comparing with infera.cabal. Any
+          # other suffix (v3.0.0-rc1, v3.0.0-alpha) fails, so a mistyped tag
+          # cannot publish.
           if [[ "$RELEASE_TAG" == v* ]]; then
             release_version="${RELEASE_TAG#v}"
-            test "$package_version" = "${release_version%-beta}"
+            if [[ ! "$release_version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-alpha\.[1-9][0-9]*|-beta|-beta\.[1-9][0-9]*)?$ ]]; then
+              echo "release tag $RELEASE_TAG is not v<version>, -alpha.N, -beta or -beta.N" >&2
+              exit 1
+            fi
+            test "$package_version" = "${BASH_REMATCH[1]}"
           fi
           echo "INFERA_BIN=$infera_binary" >> "$GITHUB_ENV"
       - name: Sign macOS executable
@@ -114,8 +119,8 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          # Intent: publish -beta tags as pre-releases so a beta does not
-          # replace the current stable release as GitHub's "Latest".
-          prerelease: ${{ endsWith(env.RELEASE_TAG, '-beta') }}
+          # Intent: publish -alpha and -beta tags as pre-releases so they do
+          # not replace the current stable release as GitHub's "Latest".
+          prerelease: ${{ contains(env.RELEASE_TAG, '-alpha.') || contains(env.RELEASE_TAG, '-beta') }}
           files: artifacts/**/*
           generate_release_notes: true

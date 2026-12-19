@@ -60,7 +60,9 @@ parseOptions = go Nothing Nothing Nothing
 data Model = Exact Term | ReverseThirty | QueensEight | Grid16
   | Ring Integer | Breadboard Integer Integer Int
 
-data Fixture = Fixture String String Model
+-- A file fixture loads through the module loader, so its imports (std/clpz
+-- and the like) are linked as they are for `infera query`.
+data Fixture = Fixture String String Model | FileFixture FilePath String String Model
 
 fixture :: String -> IO Fixture
 fixture name = case name of
@@ -121,8 +123,9 @@ fixture name = case name of
   _ -> fail "Unhandled case"
   where
     example file query answer = do
-      source <- readFile ("examples/" ++ file ++ ".infera")
-      pure (Fixture source query (Exact (IntLit answer)))
+      let path = "examples/" ++ file ++ ".infera"
+      source <- readFile path
+      pure (FileFixture path source query (Exact (IntLit answer)))
     core query model = do
       source <- readFile "bench/bench.infera"
       pure (Fixture source query model)
@@ -175,7 +178,7 @@ integer other = Left ("Expected ground integer: " ++ show other)
 
 single :: [Observation] -> Either String [(String, Term)]
 single [OAnswer bindings []] | all (null . termVars . snd) bindings = Right bindings
-single _ = Left "Expected one ground answer with no residuals, output, errors or exhaustion"
+single observations = Left ("Expected one ground answer with no residuals, output, errors or exhaustion; got " ++ take 600 (show observations))
 
 binding :: String -> [(String, Term)] -> Either String Term
 binding name = maybe (Left ("Missing binding: " ++ name)) Right . lookup name
@@ -280,9 +283,15 @@ main = do
   Options name batch seconds <- either (fail . (++ "\n" ++ usage)) pure (parseOptions arguments)
   enabled <- getRTSStatsEnabled
   unless enabled (fail "Enable RTS statistics with +RTS -T -RTS")
-  Fixture source queryText model <- fixture name
-  items <- either fail pure (parseFile source)
-  program <- either fail pure (buildChecked [item | item <- items, case item of TLQuery _ -> False; _ -> True])
+  loaded <- fixture name
+  (source, queryText, model, program) <- case loaded of
+    Fixture source queryText model -> do
+      items <- either fail pure (parseFile source)
+      program <- either fail pure (buildChecked [item | item <- items, case item of TLQuery _ -> False; _ -> True])
+      pure (source, queryText, model, program)
+    FileFixture path source queryText model -> do
+      program <- loadFile path >>= either fail (pure . fst)
+      pure (source, queryText, model, program)
   query <- either fail pure (parseQuery queryText)
   _ <- evaluate (length (show program) + length (show query))
   paths <- runtimeSources "src"

@@ -6,6 +6,10 @@
 #   clpq.lin_max E V    maximum value of E under current constraints
 #   clpq.rat_float Q F  nearest float F to rational/integer Q
 #
+# A variable with a CLP(Z) domain as well takes its integer bounds into the
+# rational constraints: when it first appears in lin, and through
+# clpq.domain_hook each time CLP(Z) narrows it.
+#
 # Values are integers when whole, else rat N D in lowest terms with D > 1.
 # Floats in constraints are refused via a sort error.
 
@@ -194,7 +198,7 @@ imap_del K [kv K1 V1 | Rest] Out <-
 
 # ── Component state ──────────────────────────────────────────────────────────
 # st(NextId, UserVars, Rows, Bounds, Vals, Diseqs)
-#   UserVars: [kv Id Var]
+#   UserVars: [kv Id Var]  Var is fixed V once V's binding is in this state
 #   Rows:     [kv BasicId (lf Const [t NonBasicId Rat])]
 #   Bounds:   [kv Id (b Lo Hi)]  where Lo, Hi are none | some (ep M E)
 #   Vals:     [kv Id (ep M E)]
@@ -253,8 +257,11 @@ merge_states StA StB StOut <-
     StOut = st NNext U R B V D
   ).
 
+# Two states are one component when an unbound variable of one is in the
+# other. Bound entries prove nothing: two components can hold equal values.
 same_component : unsafe.
-same_component [kv _ V1 | _] U2 <- var_in_uvs V1 U2.
+same_component [kv _ V1 | Rest] U2 <-
+  (var V1 -> var_in_uvs V1 U2 ; same_component Rest U2).
 
 var_in_uvs : unsafe.
 var_in_uvs V [kv _ W | Rest] <- (V == W -> true ; var_in_uvs V Rest).
@@ -830,6 +837,9 @@ var_forced_val Id St Val <-
 bind_forced : unsafe.
 bind_forced [].
 bind_forced [bind_pair V Val | Rest] <-
+  # A CLP(Z) variable takes only integers: a fractional value forced on
+  # one means the problem has no integer solution.
+  not (Val = rat _ _, get_attr V clpz _),
   V = Val,
   bind_forced Rest.
 
@@ -847,11 +857,56 @@ lin (A > B) <- !, post_constraint gt A B.
 post_constraint : partial.
 post_constraint : unsafe.
 post_constraint Rel A B <-
+  post_raw Rel A B,
+  term_variables (A, B) Vs,
+  sync_bounds Vs.
+
+post_raw : partial.
+post_raw : unsafe.
+post_raw Rel A B <-
   gather_state (A, B) St0,
   parse_expr (A - B) St0 L St1,
   post_rel Rel L St1 St2,
   check_diseqs St2 St3,
   propagate_forced St3.
+
+# ── Integer bounds from CLP(Z) ───────────────────────────────────────────────
+# A variable in both solvers gets its CLP(Z) bounds as lin inequalities.
+# Bounds lin already entails are not posted again, so repeated narrowing
+# does not grow the tableau with redundant rows.
+
+sync_bounds : partial.
+sync_bounds : unsafe.
+sync_bounds [].
+sync_bounds [V | Vs] <- sync_bound V, sync_bounds Vs.
+
+sync_bound : partial.
+sync_bound : unsafe.
+sync_bound V <-
+  (var V, get_attr V clpz D, get_attr V clpq _ ->
+    dom_lo D Lo, dom_hi D Hi,
+    bound_ge V Lo, bound_le V Hi
+  ; true).
+
+dom_lo : unsafe.
+dom_lo (union A _) Lo <- !, dom_lo A Lo.
+dom_lo (range Lo _) Lo <- !.
+dom_lo N N.
+
+dom_hi : unsafe.
+dom_hi (union _ B) Hi <- !, dom_hi B Hi.
+dom_hi (range _ Hi) Hi <- !.
+dom_hi N N.
+
+bound_ge : partial.
+bound_ge : unsafe.
+bound_ge _ inf <- !.
+bound_ge V Lo <- (not (post_raw lt V Lo) -> true ; post_raw ge V Lo).
+
+bound_le : partial.
+bound_le : unsafe.
+bound_le _ sup <- !.
+bound_le V Hi <- (not (post_raw gt V Hi) -> true ; post_raw le V Hi).
 
 lin_entailed : partial.
 lin_entailed : unsafe.
@@ -896,14 +951,12 @@ lin_max E V <-
 
 clpq.attr_unify_hook : partial.
 clpq.attr_unify_hook : unsafe.
-clpq.attr_unify_hook (qvar Id St0) X <-
+clpq.attr_unify_hook (qvar _ _) X <-
   is_float X, !,
   require_int X.
-clpq.attr_unify_hook (qvar Id St0) X <-
-  val_to_r X R, !,
-  r_neg R NegR,
-  L = lf NegR [t Id (r 1 1)],
-  post_rel eq L St0 St1,
+clpq.attr_unify_hook (qvar _ St0) X <-
+  nonvar X, !,
+  sync_bindings St0 St1,
   check_diseqs St1 St2,
   propagate_forced St2.
 clpq.attr_unify_hook (qvar Id St0) X <-
@@ -927,11 +980,46 @@ clpq.attr_unify_hook (qvar Id St0) X <-
     install_state St1
   ).
 
+clpq.domain_hook : partial.
+clpq.domain_hook : unsafe.
+clpq.domain_hook (qvar _ _) V <- sync_bound V.
+
+# Post the value of every user variable bound since this copy of the state
+# was made, and mark it fixed. Variables bound in one step (a labeled value
+# and what CLP(Z) propagates from it) each wake with a copy that has not
+# seen the others, so each hook posts them all; a copy that has seen a
+# binding skips it.
+sync_bindings : partial.
+sync_bindings : unsafe.
+sync_bindings St0 St <-
+  St0 = st _ UVs _ _ _ _,
+  sync_entries UVs St0 St.
+
+sync_entries : partial.
+sync_entries : unsafe.
+sync_entries [] St St.
+sync_entries [kv Id V | Rest] St0 St <-
+  (var V -> St1 = St0
+  ; V = fixed _ -> St1 = St0
+  ; val_to_r V R,
+    r_neg R NegR,
+    post_rel eq (lf NegR [t Id (r 1 1)]) St0 StP,
+    StP = st N UVs Rows Bnds Vals Dis,
+    imap_set Id (fixed V) UVs UVs1,
+    St1 = st N UVs1 Rows Bnds Vals Dis
+  ),
+  sync_entries Rest St1 St.
+
 # ── Residual Goal Display (Stage 4: projection onto user variables) ──────────
 
+# One variable of each component prints the whole component.
 clpq.attribute_goals : partial.
 clpq.attribute_goals : unsafe.
-clpq.attribute_goals V Goals <-
+clpq.attribute_goals V -> { component_goals V Goals }, seq Goals.
+
+component_goals : partial.
+component_goals : unsafe.
+component_goals V Goals <-
   get_attr V clpq (qvar Id St),
   St = st _ UVs _ _ _ _,
   (first_live_uv UVs Id ->

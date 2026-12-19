@@ -800,6 +800,10 @@ prop_clp_basic = unit $ do
   -- adjacent holes leave no empty interval between them
   assertAnswers "" "X in 10..30, X #!= 11, X #!= 12, X #!= 13?" ["X in 10 \\/ 14..30"]
   assertAnswers "" "X in 1..9, X #!= 3, X #!= 4, get_attr X clpz D?" ["D = union (1 .. 2) (5 .. 9), X in 1..2 \\/ 5..9"]
+  -- a variable constraints mention but no domain narrows reads inf..sup
+  assertAnswers "" "X #= Y + 1, get_attr X clpz D?" ["D = inf .. sup, X - Y #= 1"]
+  -- `<` and `>` take a negative literal; `<-` stays whole
+  assertAnswers "" "X = 0, X > -1, X >= -1, not (X < -1)?" ["X = 0"]
   assertAnswers "" "X in 0..5, Y in 0..5, X + Y #= 10?" ["X = 5, Y = 5"]
   assertAnswers "" "X in 1..10, X #!= 5, X #> 3, X #< 7, label [X]?" ["X = 4", "X = 6"]
   assertAnswers "" "X in 1..3, X #= 7?" ["false."]

@@ -112,6 +112,13 @@ data Cont
   | -- | a suspended clause instruction stream: code, pc, activation base,
     -- cut barrier, depth, fused commit height (-1 none), fused guard base (-1 none)
     CStream !ClauseStream !Int !Int !Int !Int !Int !Int Cont
+  | -- | resume labeling these variables once the attribute hooks of the
+    -- last labeled value have run
+    CLabel [S.VarId] Cont
+  | -- | resume a minimize node once attribute hooks have run: True picks the
+    -- next variable, False first bounds the cost again (cost, variables,
+    -- incumbent)
+    CMinNode !Bool Term [S.VarId] !(IORef Minimum) Cont
 
 -- | One choice point, as a value. The stack itself is stored in 'Choices';
 -- this record is built only on cold paths (collection, invariant checks).
@@ -709,6 +716,9 @@ run' m cont = case cont of
     writeIORef flag True
     cutTo m (sentinel + 1)
     backtrack m
+  CLabel variables next -> nativeLabel m variables next
+  CMinNode True cost variables ref next -> nativeMinimumSelect m cost variables ref next
+  CMinNode False cost variables ref next -> nativeMinimumNode m cost variables ref next
   CExitMinimize cost base ref -> do
     let s = mStore m
     mn <- readIORef ref
@@ -799,6 +809,8 @@ contDepth cont = case cont of
   CExitTable _ -> 0
   CExitMinimize _ _ _ -> 0
   CStream _ _ _ _ depth _ _ _ -> depth
+  CLabel _ next -> contDepth next
+  CMinNode _ _ _ _ next -> contDepth next
 
 -- Skip exhausted goal lists so that a tail call sees its caller's return.
 dropEmpty :: Cont -> Cont
@@ -890,14 +902,6 @@ installStore m previous store = do
   refreshCLPFlag m
   when ok (compactConstraints m)
   pure ok
-
-acceptMutable :: Machine -> Mutable.MutableStore -> Mutable.Mark -> Either SolveError Bool -> IO Step -> IO Step
-acceptMutable m kernel before result continue = case result of
-  Left err -> raiseError m err
-  Right False -> backtrack m
-  Right True -> do
-    (ok, _) <- syncConstraintChangesWithHooks m kernel before
-    if ok then continue else backtrack m
 
 acceptMutableWithHooks :: Machine -> Mutable.MutableStore -> Mutable.Mark -> Either SolveError Bool -> [(String, Word', Word')] -> Cont -> IO Step
 acceptMutableWithHooks m kernel before result preHooks cont = case result of
@@ -1327,7 +1331,7 @@ step' m goal goals base barrier depth next = case goal of
               Nothing -> backtrack m
               Just (kernel, _) -> do
                 ident <- cellId m (valOf wv)
-                dom <- Mutable.domainOf kernel ident
+                dom <- Mutable.attributeDomain kernel ident
                 case dom of
                   Nothing -> backtrack m
                   Just d -> do
@@ -1975,7 +1979,10 @@ nativeLabelValues m variables variable (value : rest) cont = do
   kernel <- constraintKernel m
   before <- Mutable.mark kernel
   result <- Mutable.storeBind kernel variable value
-  acceptMutable m kernel before result (nativeLabel m variables cont)
+  -- The binding and its propagation can bind attributed variables (and
+  -- narrow those with a domain_hook), so their hooks run before the next
+  -- variable is chosen.
+  acceptMutableWithHooks m kernel before result [] (CLabel variables cont)
 
 nativeMinimum :: Machine -> Term -> [S.VarId] -> Cont -> IO Step
 nativeMinimum m cost variables cont = do
@@ -2001,7 +2008,12 @@ nativeMinimumNode m cost variables ref cont = do
   incumbent <- minimumBound ref
   before <- Mutable.mark kernel
   result <- NativeConstraint.boundMinimumMutable kernel cost incumbent
-  acceptMutable m kernel before result $ do
+  acceptMutableWithHooks m kernel before result [] (CMinNode True cost variables ref cont)
+
+-- | Pick the next variable of a minimize node, or record a solution.
+nativeMinimumSelect :: Machine -> Term -> [S.VarId] -> IORef Minimum -> Cont -> IO Step
+nativeMinimumSelect m cost variables ref cont = do
+    kernel <- constraintKernel m
     selected <- NativeConstraint.selectLabelMutable True kernel variables
     case selected of
       Left err -> raiseError m err
@@ -2053,7 +2065,7 @@ nativeMinimumValues m variables variable lower cost ref cont = do
               _ <- pushChoiceWithStore m (Just before)
                 (AltOptimize variables variable (number + 1) cost ref cont)
               if valid
-                then acceptMutable m kernel before (Right True) (nativeMinimumNode m cost variables ref cont)
+                then acceptMutableWithHooks m kernel before (Right True) [] (CMinNode False cost variables ref cont)
                 else restore >> backtrack m
 
 leafItems :: Machine -> [SearchItem] -> IM.IntMap Term -> Cont -> IO Step
@@ -2111,6 +2123,8 @@ commitsWithoutCall !rerunFree = go
       CExitCount {} -> rerunFree
       CExitFindAll {} -> rerunFree
       CExitMinimize {} -> rerunFree
+      CLabel {} -> False
+      CMinNode {} -> False
       CExitIf {} -> True
       CExitNot {} -> True
       CReturn h _ Nothing _ _ | h >= 0 -> True
@@ -2399,6 +2413,8 @@ frameDead base = dead
     dead (CExitCount {}) = True
     dead (CExitFindAll _ _ _ other _ _) = other /= base
     dead (CExitTable _) = False
+    dead (CLabel _ next) = dead next
+    dead (CMinNode _ _ _ _ next) = dead next
     dead (CExitMinimize _ other _) = other /= base
 
 -- ─── the clause stream ───────────────────────────────────────────────────────
@@ -4558,6 +4574,8 @@ checkInvariants m cont = do
         CExitFindAll _ _ _ base _ _ -> checkBase base
         CExitMinimize _ base _ -> checkBase base
         CStream _ _ base _ _ _ _ next -> checkBase base >> checkCont next
+        CLabel _ next -> checkCont next
+        CMinNode _ _ _ _ next -> checkCont next
         _ -> pure ()
       checkBase base = when (base > 0) $ do
         marker <- peekAt arr (base - 1)
@@ -4681,6 +4699,8 @@ collect m cont nargs = do
           forM_ [fxArgs fx .. fxArgs fx + pArity (fxPred fx) - 1] markCell
           markCont (fxCont fx)
         CExitMinimize cost base _ -> Liveness.visitPattern markWord base cost
+        CLabel _ next -> markCont next
+        CMinNode _ _ _ _ next -> markCont next
         -- Code is immutable words and cannot be rewritten, so a suspended
         -- stream keeps its activation block contiguous in address order,
         -- while only tracing the slots that remaining instructions at or
@@ -4856,6 +4876,8 @@ collect m cont nargs = do
         CExitFindAll sentinel results template base entryHeap depth ->
           (\p h -> CExitFindAll sentinel results p 0 h depth) <$> Liveness.relocatePattern reloc base template <*> forward entryHeap
         CExitTable fixRef -> pure (CExitTable fixRef)
+        CLabel variables next -> CLabel variables <$> relocCont next
+        CMinNode select cost variables ref next -> CMinNode select cost variables ref <$> relocCont next
         CExitMinimize cost base ref -> (\p -> CExitMinimize p 0 ref) <$> Liveness.relocatePattern reloc base cost
         -- The code names slots by offset, so the block must not be detached:
         -- forward the base and keep it.

@@ -76,6 +76,26 @@ prop_generated_optima = withTests 100 . property $ do
       optimum = minimum [toInteger (coefficient * x + y) | x <- [0 .. maximum'], y <- [0 .. maximum']]
   costs === [optimum]
 
+-- Labeling and branch and bound run the attribute hooks of each value they
+-- bind (and of variables its propagation binds) before choosing the next
+-- variable, on both engines.
+prop_label_hooks :: Property
+prop_label_hooks = withTests 1 . property $ do
+  program <- evalEither (loadProgramText "<- notable.\nm.attr_unify_hook gt1 V <- V > 1.\n")
+  let values name query = [n | Found state <- Reference.solveQuery program query,
+        Just (IntLit n) <- [lookup name (answerBindings (projectAnswer query state))]]
+  forM_
+    [ ("X in 1..3, put_attr X m gt1, label [X]?", "X", [2, 3]),
+      ("[X, Y] in 0..3, put_attr X m gt1, X + Y #= 3, label [X, Y]?", "X", [2, 3]),
+      ("[X, Y] in 0..3, put_attr Y m gt1, X + Y #= 3, label [X]?", "X", [0, 1]),
+      ("X in 1..3, put_attr X m gt1, minimize X (label [X])?", "X", [2]),
+      ("[X, Y] in 0..3, put_attr Y m gt1, C #= X + Y, minimize C (label [X, Y])?", "Y", [2])
+    ] $ \(source, name, expected) -> do
+      annotate source
+      query <- evalEither (parseQuery source)
+      _ <- parity False program query
+      values name query === expected
+
 prop_boundaries :: Property
 prop_boundaries = withTests 1 . property $ do
   program <- evalEither (loadProgramText "<- notable. pause.")
@@ -126,6 +146,7 @@ coreConstraintGroup = Group "native core constraints and labeling"
   [ ("generated labeling matches reference and independent grid", prop_generated_labeling),
     ("generated optimization retains exact first optimum and store", prop_generated_optima),
     ("labeling boundaries controls errors and rollback", prop_boundaries),
+    ("labeling runs attribute hooks per value", prop_label_hooks),
     ("native constraint fixture", prop_fixture),
     ("residual stores retain every scheduler field", prop_residual_store)
   ]

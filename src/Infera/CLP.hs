@@ -43,6 +43,7 @@ module Infera.CLP
     propagate,
     isConstrained,
     domainOf,
+    attributeDomain,
     storeWalk,
     watchAttrVar,
     unwatchAttrVar,
@@ -328,6 +329,13 @@ isConstrained st v = IS.member v (stWatched st)
 
 domainOf :: Store -> VarId -> Maybe Domain
 domainOf st v = IM.lookup v (stDomains st)
+
+-- | What `get_attr V clpz D` reads: the domain, or inf..sup for a variable
+-- that constraints mention but no domain has narrowed.
+attributeDomain :: Store -> VarId -> Maybe Domain
+attributeDomain st v = case domainOf st v of
+  Nothing | IM.member v (stDependencies st) -> Just (Domain NegInf PosInf Set.empty)
+  value -> value
 
 watchAttrVar :: VarId -> Store -> Store
 watchAttrVar v st = st {stAttrVars = IS.insert v (stAttrVars st)}

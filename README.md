@@ -408,6 +408,8 @@ X = 5, Y = 4, Z = 3
 A = 0, B = 1
 > clpb.sat_count (or A (and B C)) N?
 N = 5
+> [X, Y] in 0..10, X #>= 4, clpq.lin (X + Y = 7), clpq.lin_max Y M?
+M = 3, X in 4..10, Y in 0..10, clpq.lin (X = -1 * Y + 7), clpq.lin (Y >= 0), clpq.lin (Y <= 3)
 ```
 
 | module | predicates |
@@ -420,7 +422,9 @@ N = 5
 
 CLP(Z) domains are attributes of the built-in module `clpz`: `get_attr X clpz
 D` gives `D = 1 .. 5`, and a library can define `domain_hook` to learn when
-CLP(Z) narrows one of its variables. See `examples/mortgage.infera`,
+CLP(Z) narrows one of its variables. `std/clpq` uses it, as above: CLP(Z)
+bounds become `lin` bounds, and `lin` fails when it forces a fraction on a
+CLP(Z) variable. Give such variables their domain before `lin` sees them. See `examples/mortgage.infera`,
 `blending.infera` and `circuit_equiv.infera`.
 
 ### Optimisation

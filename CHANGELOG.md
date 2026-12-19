@@ -101,6 +101,17 @@ Releases before 3.0 are described on
 
 ### Fixed
 
+- `label` and `minimize` run the attribute hooks of each value before
+  choosing the next variable, on both engines. They ran them only once at the
+  end, so `coroutine.freeze X (X > 1), X in 1..3, label [X]` gave `X = 1`.
+- `std/clpq` prints its residuals as `lin` goals again; since attribute goals
+  became grammars they printed the solver's internal state.
+- `X > -1` and `X < -1` parse; a space before a negative number made `<` and
+  `>` a syntax error.
+- A CLP(Z) domain with neighbouring holes printed empty ranges such as
+  `12..11`.
+- `get_attr V clpz D` gives `D = inf .. sup` for a variable that CLP(Z)
+  constraints mention but no domain narrows; it failed.
 - With attributed variables in the program, which importing `std/coroutine` is
   enough for:
   - `call true` and `call fail` work; they reported an unknown predicate.
@@ -123,7 +134,8 @@ Releases before 3.0 are described on
 - `std/clpb`: Boolean constraints (`sat`, `taut`, `sat_count`, `bool_label`).
 - `std/clpq`: exact linear constraints over the rationals (`lin`,
   `lin_entailed`, `lin_min`, `lin_max`, `rat_float`), with answers projected
-  onto the query's variables.
+  onto the query's variables. A variable with a CLP(Z) domain brings its
+  bounds into `lin`, and they follow as CLP(Z) narrows it.
 - `std/delimited`: `reset`, `shift`, `resume` and `run` for pure code.
 - Examples `mortgage`, `blending` and `circuit_equiv`; `job_shop`,
   `timetable` and `probabilistic` use the new libraries.

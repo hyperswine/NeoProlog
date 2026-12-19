@@ -83,7 +83,7 @@
 <tr><td><code>std/clpq</code></td><td><code>lin C</code> posts <code>= != &lt; &lt;= &gt; &gt;=</code> between linear expressions; <code>lin_entailed C</code>, <code>lin_min E V</code>, <code>lin_max E V</code>, <code>rat_float Q F</code>. Values are integers or <code>rat N D</code></td></tr>
 <tr><td><code>std/delimited</code></td><td><code>reset Goal Ball K</code>, <code>shift Ball</code>, <code>resume K</code>, <code>run Goal</code>, for pure code</td></tr>
 </table>
-<p>CLP(Z) domains are attributes of the built-in module <code>clpz</code>: <code>get_attr X clpz D</code> gives <code>D = 1 .. 5</code>, and a library can define <code>domain_hook</code> to learn when CLP(Z) narrows one of its variables.</p>
+<p>CLP(Z) domains are attributes of the built-in module <code>clpz</code>: <code>get_attr X clpz D</code> gives <code>D = 1 .. 5</code>, and a library can define <code>domain_hook</code> to learn when CLP(Z) narrows one of its variables. <code>std/clpq</code> uses it: CLP(Z) bounds become <code>lin</code> bounds, and <code>lin</code> fails when it forces a fraction on a CLP(Z) variable. Give such variables their domain before <code>lin</code> sees them.</p>
 
 <h2 id="propagation" data-dash="Guide:CLP(Z) propagation">How propagation works <a class="anchor" href="#propagation">#</a></h2>
 <ul>
@@ -91,7 +91,7 @@
   <li>Changed variables wake only their dependent constraints. List domains are posted together before propagation. Linear constraints <code>Σ cᵢxᵢ + k ⋈ 0</code> use aggregate bounds, with linear coefficient visits per pass. A constraint over a single variable is absorbed into its domain; a domain that shrinks to one value binds the variable. An equality between two variables with unit coefficients (<code>Y #= X + 2</code>, <code>Y #= 7 - X</code>) is domain-consistent: holes removed from either side are removed from the other, so auxiliary variables such as queens' diagonals prune as well as direct disequalities. Larger sums keep bounds propagation.</li>
   <li>Global <code>all_different</code> excludes fixed values and uses bounded Hall-interval and matching checks for finite domains. These checks detect impossible groups and remove unsupported values; larger domains retain cheaper propagation.</li>
   <li><code>#!=</code> with one unknown punches a hole in its domain; with several it waits.</li>
-  <li>Labeling picks the unbound variable with the smallest finite domain and tries its values in order, propagating after each. Labeling a variable with an unbounded domain is an error.</li>
+  <li>Labeling picks the unbound variable with the smallest finite domain and tries its values in order, propagating after each. The attribute hooks of each value (and of variables its propagation binds) run before the next variable is chosen. Labeling a variable with an unbounded domain is an error.</li>
 </ul>
 <p>The general disequality <code>A != B</code> is also a delayed constraint (it is checked whenever its variables get bound) and appears in answers as <code>X != 1</code>.</p>
 <div class="pager"><a href="engine.html">← Engine</a><a href="builtins.html">Built-ins →</a></div>

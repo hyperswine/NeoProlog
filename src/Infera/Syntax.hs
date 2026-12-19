@@ -603,8 +603,10 @@ operatorTable =
       InfixN $ binOp "fd_lt" <$ try (symbol "#<"),
       InfixN $ binOp "gte" <$ try (symbol ">="),
       InfixN $ binOp "lte" <$ try (symbol "<=" <* notFollowedBy (char '>')),
-      InfixN $ binOp "gt" <$ try (symbol ">" <* notFollowedBy (oneOf "=-")),
-      InfixN $ binOp "lt" <$ try (symbol "<" <* notFollowedBy (oneOf "=-"))
+      -- The guard looks at the next character before any space, so `<-`
+      -- and `>=` stay whole while `X < -1` still compares with -1.
+      InfixN $ binOp "gt" <$ try (lexeme (string ">" <* notFollowedBy (oneOf "=-"))),
+      InfixN $ binOp "lt" <$ try (lexeme (string "<" <* notFollowedBy (oneOf "=-")))
     ],
     [ InfixN $ binOp "int_eq" <$ try (symbol "#="),
       InfixN $ binOp "fd_ne" <$ try (symbol "#!="),
