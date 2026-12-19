@@ -27,11 +27,13 @@ fault_boundary _.
 shift _ <- fault_no_reset shift_without_reset.
 
 # reset runs Goal up to the nearest shift (or to completion with K = none).
+reset : partial.
 reset G Ball K <-
   run_reset G Ball K.
 
 # resume continues a captured continuation K with fresh copies of its local
 # variables while keeping variables shared with the outside intact.
+resume : partial.
 resume K <-
   K = cont Shared Rest,
   copy_term (Shared, Rest) (Shared, FreshRest),
@@ -39,10 +41,12 @@ resume K <-
   (R = done -> true ; fault_no_reset shift_without_reset).
 
 # run executes Goal under the interpreter and faults if an uncaught shift escapes.
+run : partial.
 run G <-
   run_goals [G] Out,
   (Out = done -> true ; fault_no_reset shift_without_reset).
 
+run_reset : partial.
 run_reset G Ball K <-
   term_variables G OuterVars,
   run_goals [G] R,
@@ -54,6 +58,7 @@ run_reset G Ball K <-
     K = cont (OuterVars, BallVars) Rest
   ).
 
+run_boundary : partial.
 run_boundary Gs <-
   run_goals Gs Out,
   (Out = done -> true ; fault_boundary shift_across_search_boundary).
@@ -100,6 +105,7 @@ split_cut [G | Gs] [G | Before] After <-
   split_cut Gs Before After.
 
 # Run a goal list, respecting local top-level cuts without using host cut (!).
+run_goals : partial.
 run_goals [] done.
 run_goals [G | Rest] Out <-
   (split_cut [G | Rest] Before After ->
@@ -112,11 +118,13 @@ run_goals [G | Rest] Out <-
     step G Rest Out
   ).
 
+finish_after_cut : partial.
 finish_after_cut done After Out <-
   run_goals After Out.
 finish_after_cut (shifted B K1) After (shifted B K2) <-
   append K1 [(!) | After] K2.
 
+step : partial.
 step G Gs Out <-
   (G == true ->
     run_goals Gs Out
@@ -164,6 +172,7 @@ step G Gs Out <-
     step_call G Gs Out
   ).
 
+step_disj : partial.
 step_disj A B Gs Out <-
   flatten_conj A [] AList,
   (split_cut AList Before After ->
@@ -177,6 +186,7 @@ step_disj A B Gs Out <-
     (run_goals [A | Gs] Out ; run_goals [B | Gs] Out)
   ).
 
+step_call : partial.
 step_call G Gs Out <-
   make_skel G Skel,
   findall (cl Skel Body) (clause Skel Body) Clauses,
@@ -188,6 +198,7 @@ step_call G Gs Out <-
     run_goals Gs Out
   ).
 
+finish_sub : partial.
 finish_sub done Gs Out <-
   run_goals Gs Out.
 finish_sub (shifted B K1) [] (shifted B K1).
@@ -199,6 +210,7 @@ finish_sub (shifted B K1) [G | Gs] (shifted B K2) <-
 make_skel G G <- is_atom G.
 make_skel G Skel <- not (is_atom G), functor G F N, functor Skel F N.
 
+exec_clauses : partial.
 exec_clauses [cl H B] G Out <-
   flatten_conj B [] BList,
   (split_cut BList Before After ->

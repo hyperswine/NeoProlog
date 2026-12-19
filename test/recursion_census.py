@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -25,7 +26,13 @@ def main():
         # census gates recursion acknowledgements, not those teaching fixtures.
         assert result.returncode in (0, 1), (path, result.stderr)
         errors = [d for d in report['diagnostics'] if d['severity'] == 'error']
-        assert not errors or (path.name == 'v2_decls.infera'
+        # std/delimited faults on purpose (no exceptions in Infera): its
+        # fault_* helpers take an int and are called with an atom naming
+        # the fault. Only those calls may be sort errors there.
+        deliberate_faults = path.name == 'delimited.infera' and all(
+            d['code'] == 'call-sort-mismatch' and re.search(r'\bfault_[a-z_]+/1\b', d['message'])
+            for d in errors)
+        assert not errors or deliberate_faults or (path.name == 'v2_decls.infera'
                               and all(d['code'] == 'call-sort-mismatch' for d in errors)), (path, errors)
         assert not failures, (path, failures)
         count += len(report['predicates'])

@@ -62,7 +62,7 @@ import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
 import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
-import Data.List (foldl', sortOn)
+import Data.List (foldl', intercalate, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -133,13 +133,21 @@ showBound (Fin n) = show n
 showDomain :: Domain -> String
 showDomain (Domain lo hi holes)
   | Set.null holes = showBound lo ++ ".." ++ showBound hi
-  | otherwise = go lo (Set.toAscList holes)
+  | otherwise = intercalate " \\/ " [seg a z | (a, z) <- domainSegments lo hi holes]
   where
-    go l [] = seg l hi
-    go l (h : hs) = seg l (Fin (h - 1)) ++ " \\/ " ++ go (Fin (h + 1)) hs
-    seg a b
-      | a == b = showBound a
-      | otherwise = showBound a ++ ".." ++ showBound b
+    seg a z
+      | a == z = showBound a
+      | otherwise = showBound a ++ ".." ++ showBound z
+
+-- | The intervals a domain with holes covers, in order. Adjacent holes leave
+-- no interval between them, so none is produced.
+domainSegments :: Bound -> Bound -> Set.Set Integer -> [(Bound, Bound)]
+domainSegments lo hi holes = filter nonEmpty (go lo (Set.toAscList holes))
+  where
+    go l [] = [(l, hi)]
+    go l (h : hs) = (l, Fin (h - 1)) : go (Fin (h + 1)) hs
+    nonEmpty (Fin a, Fin z) = a <= z
+    nonEmpty _ = True
 
 boundToTerm :: Bound -> Term
 boundToTerm NegInf = Atom "inf"
@@ -149,13 +157,13 @@ boundToTerm (Fin n) = IntLit n
 domainToTerm :: Domain -> Term
 domainToTerm (Domain lo hi holes)
   | Set.null holes = Compound "range" [boundToTerm lo, boundToTerm hi]
-  | otherwise = go lo (Set.toAscList holes)
+  | otherwise = case [seg a z | (a, z) <- domainSegments lo hi holes] of
+      [] -> Compound "range" [boundToTerm lo, boundToTerm hi]
+      parts -> foldr1 (\x y -> Compound "union" [x, y]) parts
   where
-    go l [] = seg l hi
-    go l (h : hs) = Compound "union" [seg l (Fin (h - 1)), go (Fin (h + 1)) hs]
-    seg a b
-      | a == b = boundToTerm a
-      | otherwise = Compound "range" [boundToTerm a, boundToTerm b]
+    seg a z
+      | a == z = boundToTerm a
+      | otherwise = Compound "range" [boundToTerm a, boundToTerm z]
 
 -- ─── BOUND ARITHMETIC ────────────────────────────────────────────────────────
 
@@ -457,7 +465,6 @@ globalConstraints :: Map.Map String GlobalSpec
 globalConstraints =
   Map.fromList
     [ ("all_different", GlobalSpec 1 postAllDifferent reduceAllDifferentArg),
-      ("std_native_clpz_all_different", GlobalSpec 1 postAllDifferent reduceAllDifferentArg),
       ("std_native_clpz_sum", GlobalSpec 2 postSum reduceSum),
       ("std_native_clpz_element", GlobalSpec 3 postElement reduceElement),
       ("std_native_clpz_cumulative", GlobalSpec 2 postCumulative reduceCumulative)

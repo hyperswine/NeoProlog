@@ -412,7 +412,7 @@ N = 5
 
 | module | predicates |
 | --- | --- |
-| `std/clpz` | `sum Xs E`, `element I Xs V` (counting from 1), `cumulative Tasks Limit` with `task Start Duration Use`, `all_different Xs` |
+| `std/clpz` | `sum Xs E`, `element I Xs V` (counting from 1), `cumulative Tasks Limit` with `task Start Duration Use`; `all_different` stays a builtin |
 | `std/bdd` | decision diagrams as values: `bdd_new`, `bdd_var`, `bdd_ite`, `bdd_formula`, `bdd_count`, `bdd_weight`, `bdd_model` |
 | `std/clpb` | `sat F`, `taut F T` (1 if `F` follows, 0 if `not F` does), `sat_count F N`, `bool_label Vs`; formulas use `and or not xor iff` |
 | `std/clpq` | `lin C` posts `= != < <= > >=` between linear expressions; `lin_entailed C`, `lin_min E V`, `lin_max E V`, `rat_float Q F`. Values are integers or `rat N D` |

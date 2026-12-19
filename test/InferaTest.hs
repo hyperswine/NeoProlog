@@ -797,6 +797,9 @@ prop_clp_basic = unit $ do
   assertAnswers "" "3 #= X + 1?" ["X = 2"]
   assertAnswers "" "X in 1..3, label [X]?" ["X = 1", "X = 2", "X = 3"]
   assertAnswers "" "X #> 3, X #< 6?" ["X in 4..5"]
+  -- adjacent holes leave no empty interval between them
+  assertAnswers "" "X in 10..30, X #!= 11, X #!= 12, X #!= 13?" ["X in 10 \\/ 14..30"]
+  assertAnswers "" "X in 1..9, X #!= 3, X #!= 4, get_attr X clpz D?" ["D = union (1 .. 2) (5 .. 9), X in 1..2 \\/ 5..9"]
   assertAnswers "" "X in 0..5, Y in 0..5, X + Y #= 10?" ["X = 5, Y = 5"]
   assertAnswers "" "X in 1..10, X #!= 5, X #> 3, X #< 7, label [X]?" ["X = 4", "X = 6"]
   assertAnswers "" "X in 1..3, X #= 7?" ["false."]

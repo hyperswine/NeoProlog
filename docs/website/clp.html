@@ -77,7 +77,7 @@
 <p>Further solvers are standard modules, called with the module name in front.</p>
 <table>
 <tr><th>Module</th><th>Predicates</th></tr>
-<tr><td><code>std/clpz</code></td><td><code>sum Xs E</code>, <code>element I Xs V</code> (counting from 1), <code>cumulative Tasks Limit</code> with <code>task Start Duration Use</code>, <code>all_different Xs</code></td></tr>
+<tr><td><code>std/clpz</code></td><td><code>sum Xs E</code>, <code>element I Xs V</code> (counting from 1), <code>cumulative Tasks Limit</code> with <code>task Start Duration Use</code>; <code>all_different</code> stays a builtin</td></tr>
 <tr><td><code>std/bdd</code></td><td>decision diagrams as values: <code>bdd_new</code>, <code>bdd_var</code>, <code>bdd_ite</code>, <code>bdd_formula</code>, <code>bdd_count</code>, <code>bdd_weight</code>, <code>bdd_model</code></td></tr>
 <tr><td><code>std/clpb</code></td><td><code>sat F</code>, <code>taut F T</code>, <code>sat_count F N</code>, <code>bool_label Vs</code>; formulas use <code>and or not xor iff</code></td></tr>
 <tr><td><code>std/clpq</code></td><td><code>lin C</code> posts <code>= != &lt; &lt;= &gt; &gt;=</code> between linear expressions; <code>lin_entailed C</code>, <code>lin_min E V</code>, <code>lin_max E V</code>, <code>rat_float Q F</code>. Values are integers or <code>rat N D</code></td></tr>

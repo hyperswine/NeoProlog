@@ -409,7 +409,7 @@ isConstraint (Compound f args) =
     || (f, length args) `elem`
          [("in", 2), ("int_eq", 2), ("fd_ne", 2), ("fd_le", 2), ("fd_lt", 2),
           ("fd_ge", 2), ("fd_gt", 2), ("neq", 2), ("reify", 2),
-          ("clpz.sum", 2), ("clpz.element", 3), ("clpz.cumulative", 2), ("clpz.all_different", 1)]
+          ("clpz.sum", 2), ("clpz.element", 3), ("clpz.cumulative", 2)]
 isConstraint _ = False
 
 data LabelPrefix = LabelPrefix

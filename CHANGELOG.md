@@ -116,8 +116,8 @@ Releases before 3.0 are described on
 - Attributed variables run on the fast Core engine, and CLP(Z) is an
   attribute module: `get_attr V clpz D` reads a domain, and a library may
   define `domain_hook` to hear when CLP(Z) narrows one of its variables.
-- `std/clpz`: the global constraints `sum`, `element` and `cumulative`, with
-  `all_different`, on native propagators.
+- `std/clpz`: the global constraints `sum`, `element` and `cumulative`, on
+  the same table of native propagators as the builtin `all_different`.
 - `std/bdd`: reduced ordered binary decision diagrams as plain values,
   with model counts and weights.
 - `std/clpb`: Boolean constraints (`sat`, `taut`, `sat_count`, `bool_label`).

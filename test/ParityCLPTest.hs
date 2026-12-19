@@ -337,7 +337,7 @@ prop_clpz_module_and_pruning = unit $ do
   map (values [0, 1]) (found elItems) === [[IntLit 2, IntLit 20]]
   -- Module re-exports, failure cases, and errors match across engines.
   forM_
-    [ "[X, Y, Z] in 1..3, clpz.all_different [X, Y, Z], clpz.sum [X, Y, Z] 6, label [X, Y, Z]?",
+    [ "[X, Y, Z] in 1..3, all_different [X, Y, Z], clpz.sum [X, Y, Z] 6, label [X, Y, Z]?",
       "clpz.element I [] V?",
       "clpz.sum [1, a] S?",
       "clpz.cumulative [not_a_task 0 1 1] 1?",

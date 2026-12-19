@@ -3,7 +3,8 @@
 #   sum Xs E            the sum of integer list Xs equals E
 #   element I Xs V      1-based index I into integer list Xs has value V
 #   cumulative Tasks L  tasks task(Start, Duration, Use) stay within limit L
-#   all_different Xs    every element of Xs takes a distinct value
+#
+# all_different is a builtin and needs no import.
 
 <- notable.
 
@@ -13,4 +14,3 @@ element I Xs V <- std_native_clpz_element I Xs V.
 
 cumulative Tasks Limit <- std_native_clpz_cumulative Tasks Limit.
 
-all_different Xs <- std_native_clpz_all_different Xs.

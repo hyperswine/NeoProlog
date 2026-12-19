@@ -112,7 +112,10 @@ def goals(case):
         "deriv": "bench_deriv(30000),Result=30000",
         "primes": "primes(20000,Result)",
     }[case]
-    infera = 'once (' + infera + '), write "' + RESULT + '", writeln Result, writeln "' + MARKER + case + '"'
+    # Queries are pure in 3.0, so the result is printed by an io predicate,
+    # run with `infera run`.
+    infera = ('main _ -> { once (' + infera + ') }, say "' + RESULT + '", say (wr Result), say nl, say "'
+              + MARKER + case + '", say nl')
     prolog = "once((" + prolog + ")),write('" + RESULT + "'),write(Result),nl,write('" + MARKER + case + "'),nl"
     return infera, prolog
 
@@ -148,8 +151,8 @@ def sample(case, engine, binary, args, directory, source, goal):
     suffix = ".infera" if engine == "infera" else ".pl"
     path = Path(directory) / (case + suffix)
     if engine == "infera":
-        path.write_text(source + "\n> " + goal + "?\n", encoding="utf-8")
-        command = [binary, "query", str(path)]
+        path.write_text(source + "\nmain : io.\n" + goal + ".\n", encoding="utf-8")
+        command = [binary, "run", str(path)]
         input_text = ""
     else:
         path.write_text(source, encoding="utf-8")

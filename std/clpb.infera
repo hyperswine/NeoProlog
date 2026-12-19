@@ -104,6 +104,7 @@ clpb.attribute_goals _ -> [].
 
 # BDD reduction removes irrelevant variables, but they still have Boolean
 # domains. Retain those domains in residual goals, including for terminal 1.
+std_clpb_goal_for : partial.
 std_clpb_goal_for Vars B M (sat Formula) <-
   std_clpb_to_formula B M Vars Core,
   term_variables Core Seen,
@@ -156,13 +157,16 @@ std_clpb_collect_list [F | Fs] Acc Out <-
   std_clpb_collect_vars F Acc A1,
   std_clpb_collect_list Fs A1 Out.
 
+std_clpb_unbound_vars : partial.
 std_clpb_unbound_vars Vs Out <- std_clpb_add_vars Vs [] Out.
 
+std_clpb_expand_vars : partial.
 std_clpb_expand_vars SeedVars AllVars Groups <-
   std_clpb_groups_of SeedVars [] Groups SeedVars AllVars.
 
 # Keep the first existing group's variable order intact so its BDD can be reused
 # directly without reordering.
+std_clpb_expand_keep_order : partial.
 std_clpb_expand_keep_order SeedVars AllVars Groups <-
   std_clpb_groups_of SeedVars [] GroupsRev [] GroupVars,
   std_clpb_reverse GroupsRev [] Groups,
@@ -171,6 +175,7 @@ std_clpb_expand_keep_order SeedVars AllVars Groups <-
 std_clpb_reverse [] Acc Acc.
 std_clpb_reverse [X | Xs] Acc Out <- std_clpb_reverse Xs [X | Acc] Out.
 
+std_clpb_load_groups : partial.
 std_clpb_load_groups [] _ M 1 <- bdd.bdd_new M.
 std_clpb_load_groups [clpb_grp GVars GB GM | Rest] AllVars M B <-
   (std_clpb_prefix_same GVars AllVars ->
@@ -195,6 +200,7 @@ std_clpb_groups_of [V | Rest] Gs0 Gs Vs0 Vs <-
 std_clpb_has_group [V | _] [clpb_grp GVars _ _ | _] <- std_clpb_has_var V GVars.
 std_clpb_has_group Vs [_ | Gs] <- std_clpb_has_group Vs Gs.
 
+std_clpb_add_vars : partial.
 std_clpb_add_vars [] Acc Acc.
 std_clpb_add_vars [V | Vs] Acc Out <-
   (var V -> std_clpb_add_var V Acc A1 ; A1 = Acc),
@@ -282,12 +288,14 @@ std_clpb_compile F AllVars M0 M B <-
       std_clpb_card_pick 0 Rows Ks 0 M2 M B
   ; fail).
 
+std_clpb_compile_all : partial.
 std_clpb_compile_all [] _ Acc M M Acc.
 std_clpb_compile_all [F | Fs] AllVars Acc M0 M Out <-
   std_clpb_compile F AllVars M0 M1 BF,
   bdd.bdd_ite Acc BF 0 M1 M2 Acc1,
   std_clpb_compile_all Fs AllVars Acc1 M2 M Out.
 
+std_clpb_compile_any : partial.
 std_clpb_compile_any [] _ Acc M M Acc.
 std_clpb_compile_any [F | Fs] AllVars Acc M0 M Out <-
   std_clpb_compile F AllVars M0 M1 BF,
@@ -341,6 +349,7 @@ std_clpb_exists VIdx B M0 M Out <-
   std_clpb_restrict B VIdx 1 M1 M2 B1,
   bdd.bdd_ite B0 1 B1 M2 M Out.
 
+std_clpb_exists_from : partial.
 std_clpb_exists_from I N B M M B <- I >= N.
 std_clpb_exists_from I N B M0 M Out <-
   I < N,
@@ -350,6 +359,7 @@ std_clpb_exists_from I N B M0 M Out <-
 
 # Propagate forced variables (0/1) and equal variable pairs, then install
 # the canonical group attribute on every remaining unbound variable.
+std_clpb_install : partial.
 std_clpb_install AllVars B M <-
   std_clpb_del_all AllVars,
   std_clpb_find_forced 0 AllVars B M Forced,

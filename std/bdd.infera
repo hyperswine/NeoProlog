@@ -74,28 +74,34 @@ bdd_formula (card Ks Fs) M0 M R <-
   std_bdd_card_rows Bs [1] M1 M2 Rows,
   std_bdd_card_pick 0 Rows Ks 0 M2 M R.
 
+std_bdd_all : partial.
 std_bdd_all [] Acc M M Acc.
 std_bdd_all [F | Fs] Acc M0 M R <-
   bdd_formula F M0 M1 B, bdd_ite Acc B 0 M1 M2 Acc1, std_bdd_all Fs Acc1 M2 M R.
 
+std_bdd_any : partial.
 std_bdd_any [] Acc M M Acc.
 std_bdd_any [F | Fs] Acc M0 M R <-
   bdd_formula F M0 M1 B, bdd_ite Acc 1 B M1 M2 Acc1, std_bdd_any Fs Acc1 M2 M R.
 
+std_bdd_formulas : partial.
 std_bdd_formulas [] M M [].
 std_bdd_formulas [F | Fs] M0 M [B | Bs] <-
   bdd_formula F M0 M1 B, std_bdd_formulas Fs M1 M Bs.
 
+std_bdd_card_rows : partial.
 std_bdd_card_rows [] Rows M M Rows.
 std_bdd_card_rows [B | Bs] Rows0 M0 M Rows <-
   std_bdd_card_step B 0 Rows0 M0 M1 Rows1,
   std_bdd_card_rows Bs Rows1 M1 M Rows.
 
+std_bdd_card_step : partial.
 std_bdd_card_step B Prev [] M0 M [Last] <- bdd_ite B Prev 0 M0 M Last.
 std_bdd_card_step B Prev [Cur | Rest] M0 M [Next | More] <-
   bdd_ite B Prev Cur M0 M1 Next,
   std_bdd_card_step B Cur Rest M1 M More.
 
+std_bdd_card_pick : partial.
 std_bdd_card_pick _ [] _ Acc M M Acc.
 std_bdd_card_pick I [B | Bs] Ks Acc M0 M R <-
   I1 is I + 1,
@@ -103,6 +109,7 @@ std_bdd_card_pick I [B | Bs] Ks Acc M0 M R <-
   std_bdd_card_pick I1 Bs Ks Acc1 M1 M R.
 
 # Memoized model count over variables 0 .. N-1.
+bdd_count : partial.
 bdd_count N 0 _ 0.
 bdd_count N 1 _ C <- C is 2 ^ N.
 bdd_count N B M C <-
@@ -129,6 +136,7 @@ std_bdd_top_or N M I V <- (I < 2 -> V = N ; std_bdd_node M I V _ _).
 
 # Memoized weighted model count: Ws is [P0, P1, ...] where P_v is the weight
 # of variable v being 1 (and 1.0 - P_v for 0).
+bdd_weight : partial.
 bdd_weight _ 0 _ 0.0.
 bdd_weight _ 1 _ 1.0.
 bdd_weight Ws B M W <-

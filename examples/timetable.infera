@@ -210,7 +210,7 @@ teacher_rules Lessons <-
 each_teacher [] _.
 each_teacher [T | Ts] Lessons <-
   include_teacher T Lessons Mine,
-  slots_of Mine Slots, clpz.all_different Slots,
+  slots_of Mine Slots, all_different Slots,
   days Mine Days, daily_limit Days,
   findall D (day_off T Name, day D Name) Off,
   avoid_all Days Off,
@@ -223,7 +223,7 @@ room_rules Lessons <-
   findall I (room I _ _ _) Rooms, length Rooms NRooms,
   room_choices Lessons NRooms,
   room_keys Lessons NRooms Keys,
-  clpz.all_different Keys.
+  all_different Keys.
 
 room_choices [] _.
 room_choices [lesson C _ _ _ R _ | Ls] NRooms <-
@@ -246,7 +246,7 @@ each_student [] _.
 each_student [S | Ss] Lessons <-
   takes S Courses,
   include_courses Courses Lessons Mine,
-  slots_of Mine Slots, clpz.all_different Slots,
+  slots_of Mine Slots, all_different Slots,
   days Mine Days, daily_limit Days,
   each_student Ss Lessons.
 
